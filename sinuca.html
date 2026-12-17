@@ -1,29 +1,145 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Sinuca</title><link rel="stylesheet" href="style.css"></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">🎱 CKR SINUCA</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
 <button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
-<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button>
-<a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala.</div>
-<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
+<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="solo">Treinar sozinho</button>
+<a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala. Ou clique em "Treinar sozinho".</div>
+<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
 <aside class="side"><div class="panel"><b>Jogadores</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script>
-const cv=document.querySelector('#table'),ctx=cv.getContext('2d');let state=null,host=false,drag=null,anim=false;
-const W=900,H=500,R=13, pockets=[[25,25],[450,18],[875,25],[25,475],[450,482],[875,475]];
-function initial(){let balls=[{x:220,y:250,vx:0,vy:0,n:0}];let n=1;for(let row=0;row<5;row++)for(let j=0;j<=row;j++){balls.push({x:625+row*24,y:250-row*14+j*28,vx:0,vy:0,n:n++})}return {started:true,balls,turn:0,potted:[0,0],winner:null};}
-function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#754421';ctx.fillRect(0,0,W,H);ctx.fillStyle='#12633f';ctx.fillRect(18,18,W-36,H-36);pockets.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,22,0,7);ctx.fillStyle='#080808';ctx.fill()});
-(state?.balls||[]).forEach(b=>{if(b.gone)return;ctx.beginPath();ctx.arc(b.x,b.y,R,0,7);ctx.fillStyle=b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#fff'][b.n%4];ctx.fill();ctx.strokeStyle='#222';ctx.stroke();ctx.fillStyle='#111';ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)});
-if(drag){ctx.beginPath();ctx.moveTo(state.balls[0].x,state.balls[0].y);ctx.lineTo(drag.x,drag.y);ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke()} }
-function updateHud(){if(!state)return;document.querySelector('#turn').textContent=state.winner!==null?'Partida encerrada!':`Vez de ${state.turn===0?(window.CKR_ROOM?.host_nick||'Jogador 1'):(window.CKR_ROOM?.guest_nick||'Jogador 2')}`;document.querySelector('#score').textContent=`Bolas encaçapadas: ${state.potted[0]} × ${state.potted[1]}`;document.querySelector('#names').textContent=(window.CKR_ROOM?.host_nick||'Jogador 1')+' × '+(window.CKR_ROOM?.guest_nick||'Aguardando...');draw()}
-function physics(){let moving=false;for(const b of state.balls){if(b.gone)continue;b.x+=b.vx;b.y+=b.vy;b.vx*=.985;b.vy*=.985;if(Math.abs(b.vx)+Math.abs(b.vy)>.18)moving=true;else b.vx=b.vy=0;
-if(b.x<R+18||b.x>W-R-18)b.vx*=-.9;if(b.y<R+18||b.y>H-R-18)b.vy*=-.9;
-for(const [x,y] of pockets)if(Math.hypot(b.x-x,b.y-y)<22){if(b.n===0){b.x=220;b.y=250;b.vx=b.vy=0}else{b.gone=true;state.potted[state.turn]++}}}
-for(let i=0;i<state.balls.length;i++)for(let j=i+1;j<state.balls.length;j++){let a=state.balls[i],b=state.balls[j];if(a.gone||b.gone)continue;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d&&d<2*R){let nx=dx/d,ny=dy/d,rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;if(rel>0){a.vx-=rel*nx;a.vy-=rel*ny;b.vx+=rel*nx;b.vy+=rel*ny}}}
-if(!moving){anim=false;state.turn=1-state.turn;if(state.potted[state.turn]>=7)state.winner=1-state.turn;updateHud();gameSendState(state)}else{draw();requestAnimationFrame(physics)}}
+const cv=document.querySelector('#table'),ctx=cv.getContext('2d');
+let state=null,host=false,solo=false,drag=null,anim=false,spectating=false,pendingFinal=null,shotPot=0,lastT=0,acc=0;
+const W=900,H=500,R=13,STEP=1000/60,pockets=[[25,25],[450,18],[875,25],[25,475],[450,482],[875,475]];
+const dist=(dx,dy)=>Math.sqrt(dx*dx+dy*dy); // sem Math.hypot: resultado idêntico em todos os navegadores
+const myTurn=()=>solo||state.turn===(host?0:1);
+const hasOpponent=()=>solo||!!window.CKR_ROOM?.guest_id;
+
+function initial(){
+  let balls=[{x:220,y:250,vx:0,vy:0,n:0}],n=1;
+  for(let row=0;row<5;row++)for(let j=0;j<=row;j++){balls.push({x:625+row*24,y:250-row*14+j*28,vx:0,vy:0,n:n++})}
+  return {started:true,balls,turn:0,potted:[0,0],winner:null};
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);ctx.fillStyle='#754421';ctx.fillRect(0,0,W,H);ctx.fillStyle='#12633f';ctx.fillRect(18,18,W-36,H-36);
+  pockets.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,22,0,7);ctx.fillStyle='#080808';ctx.fill()});
+  (state?.balls||[]).forEach(b=>{
+    if(b.gone)return;
+    ctx.beginPath();ctx.arc(b.x,b.y,R,0,7);
+    ctx.fillStyle=b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#fff'][b.n%4];ctx.fill();
+    ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.stroke();
+    if(b.n>0){ctx.fillStyle='#111';ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)}
+  });
+  if(drag&&state){
+    const cue=state.balls[0];
+    ctx.beginPath();ctx.moveTo(cue.x,cue.y);ctx.lineTo(drag.x,drag.y);ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
+    const dx=cue.x-drag.x,dy=cue.y-drag.y,l=dist(dx,dy)||1;
+    ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(cue.x,cue.y);ctx.lineTo(cue.x+dx/l*200,cue.y+dy/l*200);ctx.strokeStyle='#ffffff88';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
+  }
+}
+function nameOf(i){return i===0?(window.CKR_ROOM?.host_nick||'Jogador 1'):(window.CKR_ROOM?.guest_nick||'Jogador 2')}
+function updateHud(){
+  if(!state)return;
+  const t=document.querySelector('#turn');
+  if(state.winner!==null)t.textContent='Partida encerrada! Vencedor: '+nameOf(state.winner);
+  else if(!hasOpponent())t.textContent='Aguardando adversário entrar na sala...';
+  else t.textContent='Vez de '+nameOf(state.turn)+(myTurn()&&!solo?' (sua vez)':'');
+  document.querySelector('#score').textContent=`Bolas encaçapadas: ${state.potted[0]} × ${state.potted[1]}`;
+  document.querySelector('#names').textContent=solo?'Modo treino (2 jogadores no mesmo aparelho)':nameOf(0)+' × '+(window.CKR_ROOM?.guest_nick||'Aguardando...');
+  draw();
+}
+// Um passo fixo de física (1/60 s). Determinístico: os dois navegadores chegam ao mesmo resultado.
+function stepPhysics(){
+  let moving=false;
+  for(const b of state.balls){
+    if(b.gone)continue;
+    b.x+=b.vx;b.y+=b.vy;b.vx*=.985;b.vy*=.985;
+    if(Math.abs(b.vx)+Math.abs(b.vy)>.18)moving=true;else b.vx=b.vy=0;
+    if(b.x<R+18){b.x=R+18;b.vx=Math.abs(b.vx)*.9}
+    if(b.x>W-R-18){b.x=W-R-18;b.vx=-Math.abs(b.vx)*.9}
+    if(b.y<R+18){b.y=R+18;b.vy=Math.abs(b.vy)*.9}
+    if(b.y>H-R-18){b.y=H-R-18;b.vy=-Math.abs(b.vy)*.9}
+    for(const [x,y] of pockets){
+      if(dist(b.x-x,b.y-y)<22){
+        if(b.n===0){b.x=220;b.y=250;b.vx=b.vy=0}
+        else{b.gone=true;b.vx=b.vy=0;state.potted[state.turn]++}
+        break;
+      }
+    }
+  }
+  for(let i=0;i<state.balls.length;i++)for(let j=i+1;j<state.balls.length;j++){
+    const a=state.balls[i],b=state.balls[j];if(a.gone||b.gone)continue;
+    const dx=b.x-a.x,dy=b.y-a.y,d=dist(dx,dy);
+    if(d&&d<2*R){
+      const nx=dx/d,ny=dy/d,o=(2*R-d)/2;
+      a.x-=nx*o;a.y-=ny*o;b.x+=nx*o;b.y+=ny*o;
+      const rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
+      if(rel>0){a.vx-=rel*nx;a.vy-=rel*ny;b.vx+=rel*nx;b.vy+=rel*ny;moving=true}
+    }
+  }
+  return moving;
+}
+function loop(t){
+  if(!anim)return;
+  acc+=Math.min(100,t-lastT);lastT=t;
+  let moving=true;
+  while(acc>=STEP&&moving){acc-=STEP;moving=stepPhysics()}
+  draw();
+  if(moving)requestAnimationFrame(loop);else endShot();
+}
+function startAnim(){anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)}
+function resolveTurn(){
+  const scored=state.potted[state.turn]>shotPot;
+  if(state.potted[state.turn]>=7)state.winner=state.turn;
+  else if(!scored)state.turn=1-state.turn; // quem encaçapa joga de novo
+}
+function endShot(){
+  anim=false;
+  if(spectating){ // quem assiste usa o estado oficial enviado por quem tacou
+    spectating=false;
+    if(pendingFinal){state=pendingFinal;pendingFinal=null}else resolveTurn();
+    updateHud();return;
+  }
+  resolveTurn();updateHud();gameSendState(state);
+}
 function pointer(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
-cv.onpointerdown=e=>{if(!state||!window.CKR_ROOM?.guest_id||state.winner!==null||state.turn!==(host?0:1)||anim)return;const p=pointer(e),cue=state.balls[0];if(Math.hypot(p.x-cue.x,p.y-cue.y)<45){drag=p;cv.setPointerCapture(e.pointerId)}};
+cv.onpointerdown=e=>{
+  if(!state||anim||state.winner!==null||!hasOpponent()||!myTurn())return;
+  const p=pointer(e),cue=state.balls[0];
+  if(dist(p.x-cue.x,p.y-cue.y)<45){drag=p;cv.setPointerCapture(e.pointerId);e.preventDefault()}
+};
 cv.onpointermove=e=>{if(drag){drag=pointer(e);draw()}};
-cv.onpointerup=e=>{if(!drag)return;const p=pointer(e),cue=state.balls[0],dx=cue.x-p.x,dy=cue.y-p.y,len=Math.hypot(dx,dy)||1,power=Math.min(18,len*.12);cue.vx=dx/len*power;cue.vy=dy/len*power;drag=null;anim=true;physics()};
-window.CKR_REMOTE_STATE=(s)=>{if(s){state=s;updateHud()}};
-setupRoomUI('sinuca',{initialState:()=>initial(),onReady:(room,isHost)=>{host=isHost;state=room.state;updateHud()}});
+cv.onpointerup=e=>{
+  if(!drag)return;
+  const p=pointer(e),cue=state.balls[0],dx=cue.x-p.x,dy=cue.y-p.y,len=dist(dx,dy);
+  drag=null;
+  if(len<8){draw();return}
+  const power=Math.min(18,len*.12),vx=dx/len*power,vy=dy/len*power;
+  // Envia SÓ a tacada (mensagem pequena e instantânea) com o estado de partida.
+  if(!solo&&window.CKR_CHANNEL&&window.CKR_ME){
+    const base=JSON.parse(JSON.stringify(state));
+    CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:{shot:{vx,vy},base}}).catch(()=>{});
+  }
+  cue.vx=vx;cue.vy=vy;shotPot=state.potted[state.turn];
+  startAnim();
+};
+cv.onpointercancel=()=>{drag=null;draw()};
+window.CKR_REMOTE_STATE=(s)=>{
+  if(!s)return;
+  if(s.shot){ // o adversário tacou: simula o mesmo movimento aqui, ao vivo
+    drag=null;state=s.base;
+    const cue=state.balls[0];cue.vx=s.shot.vx;cue.vy=s.shot.vy;
+    shotPot=state.potted[state.turn];spectating=true;pendingFinal=null;
+    updateHud();startAnim();return;
+  }
+  if(anim){if(spectating)pendingFinal=s;return}
+  state=s;updateHud();
+};
+document.querySelector('#solo').onclick=()=>{
+  solo=true;host=true;anim=false;state=initial();
+  document.querySelector('#roommsg').textContent='Modo treino: os dois jogadores jogam neste aparelho. Clique na bola branca e arraste para trás.';
+  updateHud();
+};
+setupRoomUI('sinuca',{initialState:()=>initial(),onReady:(room,isHost)=>{solo=false;host=isHost;state=room.state;updateHud()}});
 window.CKR_ROOM_UPDATED=(room)=>{if(room.status==='playing'&&room.guest_id){document.querySelector('#roommsg').textContent='Adversário conectado. Partida liberada.';updateHud()}};
 gameChat();
+draw();
 </script></body></html>
