@@ -1,0 +1,292 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Fogo & Água</title><link rel="stylesheet" href="style.css">
+<style>
+.fa-canvas{max-width:960px!important;background:#0a1124}
+.fa-pad{display:flex;gap:10px;justify-content:center;margin:10px 0}
+.fa-pad button{min-width:70px;font-size:24px;padding:14px 10px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.fa-tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+</style></head><body><main class="game-shell">
+<div class="topbar"><div class="brand">🔥💧 CKR FOGO & ÁGUA</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
+<button id="find" class="primary">Encontrar parceiro</button><button id="create">Criar sala privada</button>
+<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="solo">Treinar sozinho</button>
+<a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar parceiro ou criar sala. Ou clique em "Treinar sozinho".</div>
+<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div>
+<canvas id="cv" class="gamecanvas fa-canvas" width="960" height="576"></canvas>
+<div class="score" id="score">🔥 Gemas: 0/0 &nbsp; 💧 Gemas: 0/0</div>
+<div class="fa-pad"><button data-k="l">◀</button><button data-k="u">▲</button><button data-k="r">▶</button></div>
+<div class="fa-tools"><button id="restart">↺ Reiniciar fase</button></div>
+<p class="small">Jogo cooperativo: o anfitrião é o <b>Fogo 🔥</b> e o convidado é a <b>Água 💧</b>. Fogo atravessa lava, Água atravessa água; o <b>verde</b> mata os dois. Cada um deve chegar à sua porta ao mesmo tempo. Botões no chão abrem os portões enquanto alguém estiver em cima. Controles: setas ou W A D. No modo treino: Fogo = W A D, Água = setas.</p></section>
+<aside class="side"><div class="panel"><b>Equipe</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script>
+(()=>{
+const cv=document.querySelector('#cv'),ctx=cv.getContext('2d'),$=s=>document.querySelector(s);
+const TS=32,COLS=30,ROWS=18,PW=22,PH=30,SPD=3,GRAV=.5,JUMP=-10.2,MAXFALL=12,STEP=1000/60;
+let host=false,solo=false,level=0,won=false,grid=[],gems=[],plates=[],gates=[],pl=[],gateOpen={1:false,2:false};
+let rstN=0,doorTimer=0,tickN=0,bannerText='',bannerT=0,announced=false;
+const seen=new Set(),k={},touch={};
+const meIdx=()=>host?0:1,remIdx=()=>host?1:0;
+const active=()=>solo||!!window.CKR_ROOM?.guest_id;
+
+// ---------- Fases ----------
+const blank=()=>Array.from({length:ROWS},()=>Array(COLS).fill('.'));
+const R=(g,c1,r1,c2,r2,ch)=>{for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)g[r][c]=ch};
+const frame=g=>{R(g,0,0,29,0,'#');R(g,0,17,29,17,'#');R(g,0,0,0,17,'#');R(g,29,0,29,17,'#');R(g,0,16,29,16,'#')};
+/* Legenda: # parede | F/W início Fogo/Água | e/o porta Fogo/Água | l lava | a água | g gosma (mata os 2)
+   x/y gema Fogo/Água | p/q botão grupo 1/2 | '|' ':' portão grupo 1/2 */
+const LEVELS=[
+ {name:'Primeiros passos',build(g){
+  frame(g);g[15][2]='F';g[15][4]='W';
+  R(g,9,16,10,16,'l');R(g,15,16,16,16,'a');
+  R(g,19,14,22,14,'#');R(g,24,12,27,12,'#');R(g,20,10,23,10,'#');R(g,14,8,19,8,'#');
+  g[7][15]='e';g[7][17]='o';
+  g[14][9]='x';g[14][10]='x';g[14][15]='y';g[14][16]='y';g[13][20]='x';g[13][21]='y';g[11][25]='x';g[11][26]='y';g[9][21]='x';g[9][22]='y';
+ }},
+ {name:'O portão',build(g){
+  frame(g);g[15][2]='F';g[15][3]='W';
+  R(g,12,1,12,11,'#');R(g,12,12,12,15,'|');
+  g[15][6]='p';g[15][14]='p';
+  R(g,17,16,18,16,'a');R(g,20,16,21,16,'l');
+  R(g,16,14,19,14,'#');R(g,21,12,24,12,'#');R(g,26,10,28,10,'#');
+  g[9][26]='e';g[9][27]='o';
+  g[14][8]='x';g[14][9]='y';g[13][17]='x';g[13][18]='y';g[11][22]='x';g[11][23]='y';
+ }},
+ {name:'Corrente de portões',build(g){
+  frame(g);g[15][2]='F';g[15][4]='W';
+  R(g,12,1,12,11,'#');R(g,12,12,12,15,'|');
+  R(g,24,1,24,11,'#');R(g,24,12,24,15,':');
+  g[15][7]='p';g[15][14]='p';g[15][19]='q';g[15][25]='q';
+  R(g,16,16,17,16,'l');R(g,21,16,22,16,'a');
+  g[15][27]='e';g[15][28]='o';
+  g[14][9]='x';g[14][10]='y';g[14][16]='x';g[14][17]='y';g[14][21]='x';g[14][22]='y';
+ }}
+];
+
+function loadLevel(n){
+ level=n;doorTimer=0;won=n>=LEVELS.length;
+ if(won){updateHud();return}
+ const g=blank();LEVELS[n].build(g);
+ gems=[];plates=[];gates=[];const sp={};
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+  const ch=g[r][c];
+  if(ch==='F'||ch==='W'){sp[ch]={x:c*TS+(TS-PW)/2,y:(r+1)*TS-PH};g[r][c]='.'}
+  else if(ch==='x'||ch==='y'){gems.push({x:c*TS+TS/2,y:r*TS+TS/2,t:ch==='x'?0:1,taken:false});g[r][c]='.'}
+  else if(ch==='p'||ch==='q')plates.push({c,r,g:ch==='p'?1:2,on:false});
+  else if(ch==='|'||ch===':')gates.push({c,r,g:ch==='|'?1:2});
+ }
+ grid=g;
+ pl=[sp.F,sp.W].map((s,i)=>({x:s.x,y:s.y,vx:0,vy:0,on:false,face:i?-1:1,door:false,tx:s.x,ty:s.y,got:false}));
+ gateOpen={1:false,2:false};updateHud();
+}
+
+// ---------- Física ----------
+function solid(c,r){
+ if(c<0||c>=COLS||r<0||r>=ROWS)return true;
+ const ch=grid[r][c];
+ if(ch==='#')return true;
+ if(ch==='|')return !gateOpen[1];
+ if(ch===':')return !gateOpen[2];
+ return false;
+}
+function moveX(p,dx){
+ p.x+=dx;
+ const l=Math.floor(p.x/TS),rt=Math.floor((p.x+PW-.001)/TS),t=Math.floor(p.y/TS),b=Math.floor((p.y+PH-.001)/TS);
+ for(let r=t;r<=b;r++)for(let c=l;c<=rt;c++)if(solid(c,r)){
+  if(dx>0)p.x=c*TS-PW;else if(dx<0)p.x=(c+1)*TS;
+  p.vx=0;return;
+ }
+}
+function moveY(p,dy){
+ p.y+=dy;p.on=false;
+ const l=Math.floor(p.x/TS),rt=Math.floor((p.x+PW-.001)/TS),t=Math.floor(p.y/TS),b=Math.floor((p.y+PH-.001)/TS);
+ for(let r=t;r<=b;r++)for(let c=l;c<=rt;c++)if(solid(c,r)){
+  if(dy>0){p.y=r*TS-PH;p.on=true}else if(dy<0)p.y=(r+1)*TS;
+  p.vy=0;return;
+ }
+}
+const tileAt=(x,y)=>{const c=Math.floor(x/TS),r=Math.floor(y/TS);return(r<0||r>=ROWS||c<0||c>=COLS)?'#':grid[r][c]};
+function hazard(i){
+ const p=pl[i];
+ for(const y of [p.y+PH-3,p.y+PH/2]){
+  const ch=tileAt(p.x+PW/2,y);
+  if(ch==='g'||(i===0&&ch==='a')||(i===1&&ch==='l'))return true;
+ }
+ return false;
+}
+const atDoor=i=>tileAt(pl[i].x+PW/2,pl[i].y+PH/2)===(i?'o':'e');
+function updateGates(){
+ const held={1:false,2:false},inside={1:false,2:false};
+ for(const q of plates){
+  q.on=false;
+  for(const p of pl)if(p.x<(q.c+1)*TS&&p.x+PW>q.c*TS&&p.y+PH>q.r*TS+20&&p.y<(q.r+1)*TS)q.on=true;
+  if(q.on)held[q.g]=true;
+ }
+ for(const t of gates)for(const p of pl)if(p.x<(t.c+1)*TS&&p.x+PW>t.c*TS&&p.y<(t.r+1)*TS&&p.y+PH>t.r*TS)inside[t.g]=true;
+ gateOpen[1]=held[1]||inside[1];gateOpen[2]=held[2]||inside[2];
+}
+function intent(i){
+ if(solo)return i===0?{l:k.KeyA,r:k.KeyD,u:k.KeyW||touch.u||k.Space}:{l:k.ArrowLeft,r:k.ArrowRight,u:k.ArrowUp};
+ return {l:k.KeyA||k.ArrowLeft||touch.l,r:k.KeyD||k.ArrowRight||touch.r,u:k.KeyW||k.ArrowUp||k.Space||touch.u};
+}
+function updatePlayer(i){
+ const p=pl[i],it=intent(i),dir=(it.r?1:0)-(it.l?1:0);
+ p.vx=dir*SPD;if(dir)p.face=dir;
+ if(it.u&&p.on){p.vy=JUMP;p.on=false}
+ moveX(p,p.vx);
+ p.vy=Math.min(p.vy+GRAV,MAXFALL);
+ moveY(p,p.vy);
+}
+
+// ---------- Rede ----------
+function net(payload){
+ if(solo||!window.CKR_CHANNEL||!window.CKR_ME)return;
+ CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:payload}).catch(()=>{});
+}
+function banner(t){bannerText=t||'';bannerT=t?120:0}
+function sendRst(n,msg){
+ const id=(window.CKR_ME?.id||'solo')+'-'+(++rstN)+'-'+Date.now();
+ seen.add(id);loadLevel(n);banner(msg);
+ if(!solo){const m={rst:{id,level:n,msg}};net(m);setTimeout(()=>net(m),300)}
+}
+function applyRst(r){if(!r||seen.has(r.id))return;seen.add(r.id);loadLevel(r.level);banner(r.msg)}
+window.CKR_REMOTE_STATE=st=>{
+ if(!st)return;
+ if(st.rst){applyRst(st.rst);return}
+ if(st.p&&pl.length){
+  const r=pl[remIdx()];
+  if(!r.got){r.x=st.p[0];r.y=st.p[1];r.got=true}
+  r.tx=st.p[0];r.ty=st.p[1];r.face=st.p[2];
+  (st.g||[]).forEach(id=>{if(gems[id])gems[id].taken=true});
+  if(!host&&st.lv!==undefined&&st.lv!==level){loadLevel(st.lv)} // corrige se algum aviso de fase se perdeu
+ }
+};
+
+// ---------- Passo do jogo ----------
+function die(i,msg){sendRst(level,(i?'💧 Água':'🔥 Fogo')+msg)}
+function step(){
+ if(bannerT>0)bannerT--;
+ if(won||!active())return;
+ const locals=solo?[0,1]:[meIdx()];
+ updateGates();
+ for(const i of locals)updatePlayer(i);
+ if(!solo){const r=pl[remIdx()];r.x+=(r.tx-r.x)*.4;r.y+=(r.ty-r.y)*.4}
+ updateGates();
+ for(const i of [0,1])pl[i].door=atDoor(i);
+ for(const i of locals){
+  const p=pl[i],cx=p.x+PW/2,cy=p.y+PH/2;
+  for(const g of gems)if(!g.taken&&g.t===i&&Math.abs(g.x-cx)<20&&Math.abs(g.y-cy)<22)g.taken=true;
+  if(hazard(i)){die(i,' caiu! Tentem de novo.');return}
+ }
+ if(host||solo){
+  if(pl[0].door&&pl[1].door){if(++doorTimer>25){doorTimer=-9999;sendRst(level+1,level+1>=LEVELS.length?'Parabéns! 🏆':'Fase concluída! 🎉');return}}
+  else if(doorTimer>0)doorTimer=0;
+ }
+ if(++tickN%3===0&&!solo){
+  const p=pl[meIdx()];
+  net({p:[+p.x.toFixed(1),+p.y.toFixed(1),p.face],g:gems.reduce((a,g,id)=>{if(g.taken&&g.t===meIdx())a.push(id);return a},[]),lv:level});
+ }
+ if(tickN%15===0)updateHud();
+}
+
+// ---------- Desenho ----------
+function body(p,i,t){
+ ctx.save();ctx.translate(p.x+PW/2,p.y+PH);
+ const col=i?'#3aa0ff':'#ff6a2a',dark=i?'#1c5fb0':'#b8350e';
+ ctx.fillStyle=col;ctx.strokeStyle=dark;ctx.lineWidth=2;
+ ctx.beginPath();
+ if(ctx.roundRect)ctx.roundRect(-11,-26,22,26,8);else ctx.rect(-11,-26,22,26);
+ ctx.fill();ctx.stroke();
+ ctx.fillStyle=i?'#8fd0ff':'#ffd34d';ctx.beginPath();
+ if(i){ctx.moveTo(0,-38);ctx.quadraticCurveTo(9,-27,0,-25);ctx.quadraticCurveTo(-9,-27,0,-38)}
+ else{const w=Math.sin(t*10)*2;ctx.moveTo(-7,-24);ctx.quadraticCurveTo(-8,-34,0,-38+w);ctx.quadraticCurveTo(8,-34,7,-24)}
+ ctx.fill();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-4,-15,3.5,0,7);ctx.arc(5,-15,3.5,0,7);ctx.fill();
+ ctx.fillStyle='#111';ctx.beginPath();ctx.arc(-4+p.face*1.5,-15,1.7,0,7);ctx.arc(5+p.face*1.5,-15,1.7,0,7);ctx.fill();
+ ctx.restore();
+}
+function draw(){
+ const t=performance.now()/1000;
+ const bg=ctx.createLinearGradient(0,0,0,576);bg.addColorStop(0,'#14224a');bg.addColorStop(1,'#0a1124');ctx.fillStyle=bg;ctx.fillRect(0,0,960,576);
+ if(!won){
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+   const ch=grid[r][c];if(ch==='.')continue;const x=c*TS,y=r*TS;
+   if(ch==='#'){ctx.fillStyle='#34445f';ctx.fillRect(x,y,TS,TS);ctx.fillStyle='#4f6588';ctx.fillRect(x,y,TS,4);ctx.fillStyle='#26334a';ctx.fillRect(x,y+TS-3,TS,3)}
+   else if(ch==='l'||ch==='a'||ch==='g'){
+    ctx.fillStyle={l:'#ff5a1f',a:'#2b8cff',g:'#62d02f'}[ch];ctx.fillRect(x,y+4,TS,TS-4);
+    ctx.fillStyle='#ffffff55';ctx.fillRect(x,y+3+Math.sin(t*3+c)*2,TS,4);
+   }
+   else if(ch==='e'||ch==='o'){
+    ctx.fillStyle=ch==='e'?'#a02d12':'#14509a';ctx.fillRect(x+2,y-10,TS-4,TS+10);
+    ctx.fillStyle=ch==='e'?'#ffb08a':'#a9dcff';ctx.fillRect(x+6,y-6,TS-12,TS+6);
+    ctx.font='16px Arial';ctx.textAlign='center';ctx.fillText(ch==='e'?'🔥':'💧',x+TS/2,y+12);
+   }
+  }
+  for(const q of plates){
+   ctx.fillStyle=q.g===1?'#b58cff':'#ffb347';const h=q.on?4:9;ctx.fillRect(q.c*TS+3,(q.r+1)*TS-h,TS-6,h);
+  }
+  for(const g of gates){
+   const x=g.c*TS,y=g.r*TS,col=g.g===1?'#b58cff':'#ffb347';
+   if(gateOpen[g.g]){ctx.strokeStyle=col+'66';ctx.lineWidth=1;ctx.strokeRect(x+4,y,TS-8,TS)}
+   else{ctx.fillStyle=col;ctx.fillRect(x+4,y,TS-8,TS);ctx.fillStyle='#0006';ctx.fillRect(x+4,y+TS/2-2,TS-8,4)}
+  }
+  for(const g of gems){
+   if(g.taken)continue;
+   const bob=Math.sin(t*3+g.x)*2;
+   ctx.fillStyle=g.t?'#58b7ff':'#ff7a45';ctx.strokeStyle='#fff';ctx.lineWidth=1.5;
+   ctx.beginPath();ctx.moveTo(g.x,g.y-10+bob);ctx.lineTo(g.x+8,g.y+bob);ctx.lineTo(g.x,g.y+10+bob);ctx.lineTo(g.x-8,g.y+bob);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  pl.forEach((p,i)=>body(p,i,t));
+ }
+ ctx.textAlign='center';
+ if(won){
+  ctx.fillStyle='#f6c65b';ctx.font='bold 54px Arial';ctx.fillText('🏆 Vocês venceram!',480,260);
+  ctx.fillStyle='#fff';ctx.font='22px Arial';ctx.fillText('Clique em "Reiniciar fase" para jogar de novo.',480,310);
+ }else if(!active()){
+  ctx.fillStyle='#000a';ctx.fillRect(0,0,960,576);ctx.fillStyle='#f6d47e';ctx.font='bold 30px Arial';
+  ctx.fillText('Aguardando o parceiro entrar na sala…',480,276);ctx.font='18px Arial';ctx.fillStyle='#fff';ctx.fillText('ou clique em "Treinar sozinho"',480,312);
+ }
+ if(bannerT>0){
+  ctx.globalAlpha=Math.min(1,bannerT/30);ctx.fillStyle='#000b';ctx.fillRect(180,24,600,56);
+  ctx.fillStyle='#fff';ctx.font='bold 26px Arial';ctx.fillText(bannerText,480,61);ctx.globalAlpha=1;
+ }
+}
+function updateHud(){
+ const tn=$('#turn');
+ tn.textContent=won?'🏆 Vocês venceram todas as fases!':!active()?'Aguardando parceiro entrar na sala...':`Fase ${level+1}/${LEVELS.length} — ${LEVELS[level].name}`;
+ const cnt=(t,all)=>gems.filter(g=>g.t===t&&(all||g.taken)).length;
+ $('#score').textContent=`🔥 Gemas: ${cnt(0)}/${cnt(0,1)}   💧 Gemas: ${cnt(1)}/${cnt(1,1)}`;
+ $('#names').textContent=solo?'🔥 Fogo (W A D) × 💧 Água (setas) — modo treino':'🔥 '+(window.CKR_ROOM?.host_nick||'Fogo')+'  ×  💧 '+(window.CKR_ROOM?.guest_nick||'aguardando...');
+}
+
+// ---------- Controles e laço ----------
+addEventListener('keydown',e=>{
+ if(e.target.tagName==='INPUT')return;
+ if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+ k[e.code]=true;
+});
+addEventListener('keyup',e=>{k[e.code]=false});
+addEventListener('blur',()=>{for(const x in k)k[x]=false;for(const x in touch)touch[x]=false});
+document.querySelectorAll('[data-k]').forEach(b=>{
+ const key=b.dataset.k;
+ b.onpointerdown=e=>{touch[key]=true;b.setPointerCapture(e.pointerId);e.preventDefault()};
+ b.onpointerup=b.onpointercancel=()=>{touch[key]=false};
+});
+$('#restart').onclick=()=>{if(!active())return;sendRst(won?0:level,won?'Novo jogo!':'Fase reiniciada')};
+$('#solo').onclick=()=>{
+ solo=true;host=true;announced=true;loadLevel(0);
+ $('#roommsg').textContent='Modo treino: Fogo usa W A D e Água usa as setas.';updateHud();
+};
+setupRoomUI('fogoagua',{initialState:()=>({started:true,level:0}),onReady:(room,isHost)=>{solo=false;host=isHost;announced=false;loadLevel(0);updateHud()}});
+window.CKR_ROOM_UPDATED=r=>{
+ if(r.guest_id){
+  $('#roommsg').textContent='Parceiro conectado. Boa partida!';
+  if(host&&!announced&&!solo){announced=true;sendRst(0,'Partida iniciada! Boa sorte!')}
+ }
+ updateHud();
+};
+gameChat();
+loadLevel(0);
+let last=performance.now(),acc=0;
+function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>=STEP){acc-=STEP;step()}draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+/*__TEST__*/
+})();
+</script></body></html>

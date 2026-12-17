@@ -43,3 +43,8 @@ begin
   alter publication supabase_realtime add table public.ckr_game_rooms;
 exception when duplicate_object then null;
 end $$;
+
+-- Inclui o jogo cooperativo FOGO & ÁGUA (rode este bloco no SQL Editor).
+alter table public.ckr_game_rooms drop constraint if exists ckr_game_rooms_game_type_check;
+alter table public.ckr_game_rooms add constraint ckr_game_rooms_game_type_check
+  check (game_type in ('sinuca','futebol','domino','tron','fogoagua'));
