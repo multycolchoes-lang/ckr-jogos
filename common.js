@@ -52,26 +52,26 @@ const CKR = (() => {
     return {client,user,profile};
   }
   async function createRoom(gameType){
-    const {data,error}=await client.from('ckr_game_rooms').insert({game_type:gameType,host_id:user.id,host_nick:profile.nick,status:'waiting',state:{}}).select().single();
+    const {data,error}=await client.from('ckr_game_room').insert({game_type:gameType,host_id:user.id,host_nick:profile.nick,status:'waiting',state:{}}).select().single();
     if(error)throw error;return data;
   }
   async function findRoom(gameType){
-    const {data,error}=await client.from('ckr_game_rooms').select('*').eq('game_type',gameType).eq('status','waiting').is('guest_id',null).neq('host_id',user.id).order('created_at',{ascending:true}).limit(1);
+    const {data,error}=await client.from('ckr_game_room').select('*').eq('game_type',gameType).eq('status','waiting').is('guest_id',null).neq('host_id',user.id).order('created_at',{ascending:true}).limit(1);
     if(error)throw error;
     if(!data?.length)return null;
-    const r=data[0], joined=await client.from('ckr_game_rooms').update({guest_id:user.id,guest_nick:profile.nick,status:'playing'}).eq('id',r.id).eq('status','waiting').is('guest_id',null).select().maybeSingle();
+    const r=data[0], joined=await client.from('ckr_game_room').update({guest_id:user.id,guest_nick:profile.nick,status:'playing'}).eq('id',r.id).eq('status','waiting').is('guest_id',null).select().maybeSingle();
     if(joined.error)throw joined.error;return joined.data;
   }
   async function joinByCode(code,gameType){
-    const {data,error}=await client.from('ckr_game_rooms').select('*').eq('id',code).eq('game_type',gameType).maybeSingle();
+    const {data,error}=await client.from('ckr_game_room').select('*').eq('id',code).eq('game_type',gameType).maybeSingle();
     if(error)throw error;if(!data)throw new Error('Sala não encontrada.');
     if(data.host_id===user.id||data.guest_id===user.id)return data;
     if(data.status!=='waiting'||data.guest_id)throw new Error('Esta sala já está ocupada.');
-    const j=await client.from('ckr_game_rooms').update({guest_id:user.id,guest_nick:profile.nick,status:'playing'}).eq('id',data.id).eq('status','waiting').is('guest_id',null).select().maybeSingle();
+    const j=await client.from('ckr_game_room').update({guest_id:user.id,guest_nick:profile.nick,status:'playing'}).eq('id',data.id).eq('status','waiting').is('guest_id',null).select().maybeSingle();
     if(j.error)throw j.error;if(!j.data)throw new Error('Outro jogador entrou primeiro.');return j.data;
   }
   async function saveState(room,state,extra={}){
-    const {error}=await client.from('ckr_game_rooms').update({state,...extra,updated_at:new Date().toISOString()}).eq('id',room.id);
+    const {error}=await client.from('ckr_game_room').update({state,...extra,updated_at:new Date().toISOString()}).eq('id',room.id);
     if(error)throw error;
   }
   function channel(room, onState, onMessage, onDb){
@@ -79,7 +79,7 @@ const CKR = (() => {
       .on('broadcast',{event:'state'},({payload})=>onState?.(payload))
       .on('broadcast',{event:'message'},({payload})=>onMessage?.(payload))
       .on('broadcast',{event:'input'},({payload})=>window.CKR_REMOTE_INPUT?.(payload))
-      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'ckr_game_rooms',filter:'id=eq.'+room.id},({new:row})=>onDb?.(row))
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'ckr_game_room',filter:'id=eq.'+room.id},({new:row})=>onDb?.(row))
       .subscribe();
   }
   async function broadcast(ch,event,payload){await ch.send({type:'broadcast',event,payload});}
