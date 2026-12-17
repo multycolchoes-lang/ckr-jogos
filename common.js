@@ -1,7 +1,7 @@
 // Configuração reaproveitada do projeto CKR Xadrez enviado.
 const CKR_CONFIG = {
   supabaseUrl: "https://dmnsxzmepqdrangkzcdr.supabase.co",
-  supabaseKey: "sb_publishable_r-aasUul6eBCbi_kGy70bw_lr0g"
+  supabaseKey: "sb_publishable_r-aasUul6eBCbi_kGy70bw_lr0gF3CX"
 };
 const CKR = (() => {
   const client = window.supabase?.createClient(CKR_CONFIG.supabaseUrl, CKR_CONFIG.supabaseKey);
