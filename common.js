@@ -4,7 +4,7 @@ const CKR_CONFIG = {
   supabaseKey: "sb_publishable_r-aasUul6eBCbi_kGy70bw_lr0gF3CX"
 };
 const CKR = (() => {
-  const client = window.supabase?.createClient(CKR_CONFIG.supabaseUrl, CKR_CONFIG.supabaseKey);
+  const client = window.supabase?.createClient(CKR_CONFIG.supabaseUrl, CKR_CONFIG.supabaseKey, {realtime:{params:{eventsPerSecond:40}}});
   let user = null, profile = null;
   const $ = s => document.querySelector(s);
   const say = (id, text, error=false) => { const el=$(id); if(el){el.textContent=text;el.style.color=error?'#ffaaa3':'#b8f5c5';} };
