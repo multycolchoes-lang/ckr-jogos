@@ -98,5 +98,5 @@ const CKR = (() => {
       try{await requireUser();const r=await joinByCode($('#roomcode').value.trim(),gameType);onRoom(r);sayRoom('Você entrou na sala.')}catch(e){sayRoom(e.message)}
     };
   }
-  return {client,requireUser,createRoom,findRoom,joinByCode,saveState,channel,broadcast,roomControls,get user(){return user},get profile(){return profile}};
+  return {client,initHome,requireUser,createRoom,findRoom,joinByCode,saveState,channel,broadcast,roomControls,get user(){return user},get profile(){return profile}};
 })();
