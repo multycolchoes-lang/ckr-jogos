@@ -13,8 +13,8 @@
 </style></head>
 <body><main class="game-shell">
 <div class="topbar"><div class="brand">⚡ CKR TRON ONLINE</div><a href="index.html">← Menu de jogos</a></div>
-<div class="room-actions panel"><button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><a href="index.html" class="btn">Menu</a></div>
-<div id="roommsg" class="msg">Entre na conta pela página inicial e encontre um adversário ou crie uma sala.</div>
+<div class="room-actions panel"><button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="solo">Treinar contra robô</button><a href="index.html" class="btn">Menu</a></div>
+<div id="roommsg" class="msg">Entre na conta pela página inicial e encontre um adversário ou crie uma sala. Ou clique em "Treinar contra robô".</div>
 <div class="tron-layout"><section class="panel tron-stage">
 <div id="turn" class="msg">Aguardando jogadores...</div>
 <canvas id="arena" class="tron-canvas" width="900" height="540" aria-label="Arena do jogo Tron"></canvas>
@@ -28,28 +28,150 @@
 <script>
 (()=>{
 const canvas=document.querySelector('#arena'),ctx=canvas.getContext('2d');
-const COLS=60,ROWS=36,CELL=15,WIN=5;let room=null,host=false,state=null,loop=null,lastTick=0,paused=false;
+const COLS=60,ROWS=36,CELL=15,WIN=5,STEP_MS=95;
+let room=null,host=false,solo=false,state=null,loop=null,lastTick=0,paused=false;
 const dirs={up:{x:0,y:-1},right:{x:1,y:0},down:{x:0,y:1},left:{x:-1,y:0}};
-function freshRound(scores=[0,0],round=1){return {started:true,round,scores,phase:'ready',winner:null,players:[{x:10,y:18,dir:'right',next:'right',trail:[18*COLS+10]},{x:49,y:18,dir:'left',next:'left',trail:[18*COLS+49]}],tick:0};}
-function draw(){ctx.fillStyle='#050914';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle='#14223b';ctx.lineWidth=1;for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*CELL,0);ctx.lineTo(x*CELL,canvas.height);ctx.stroke()}for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*CELL);ctx.lineTo(canvas.width,y*CELL);ctx.stroke()}
- if(state){state.players.forEach((p,i)=>{ctx.save();ctx.shadowBlur=14;ctx.shadowColor=i?'#ff4fd8':'#4deaff';ctx.strokeStyle=i?'#ff4fd8':'#4deaff';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();p.trail.forEach((v,n)=>{const x=(v%COLS)*CELL+CELL/2,y=Math.floor(v/COLS)*CELL+CELL/2;n?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x*CELL+CELL/2,p.y*CELL+CELL/2,5,0,Math.PI*2);ctx.fill();ctx.restore()})}
+const $=s=>document.querySelector(s);
+
+function freshRound(scores=[0,0],round=1){
+  return {started:true,round,scores,phase:'ready',winner:null,
+    players:[{x:10,y:18,dir:'right',next:'right',trail:[18*COLS+10]},{x:49,y:18,dir:'left',next:'left',trail:[18*COLS+49]}],tick:0};
 }
-function hud(){if(!state)return;document.querySelector('#score0').textContent=state.scores[0];document.querySelector('#score1').textContent=state.scores[1];document.querySelector('#name0').textContent=room?.host_nick||'Jogador 1';document.querySelector('#name1').textContent=room?.guest_nick||'Jogador 2';const turn=document.querySelector('#turn');turn.textContent=state.phase==='ready'?'Pronto para iniciar a rodada':state.phase==='playing'?'🚦 Rodada em andamento':state.phase==='finished'?(state.winner===0?'Jogador azul venceu a rodada!':'Jogador rosa venceu a rodada!'):'Partida encerrada!';document.querySelector('#ready').disabled=!host||!room?.guest_id||state.phase==='playing';document.querySelector('#ready').textContent=state.phase==='matchover'?'Novo campeonato':'Iniciar / Próxima rodada';if(state.phase==='matchover')turn.textContent=(state.scores[0]>=WIN?'Jogador azul':'Jogador rosa')+' venceu o campeonato!';draw()}
-function occupied(x,y){if(x<0||x>=COLS||y<0||y>=ROWS)return true;const v=y*COLS+x;return state.players.some(p=>p.trail.includes(v))}
-function changeDir(index,dir){if(!state||state.phase!=='playing')return;const p=state.players[index],d=dirs[dir],old=dirs[p.dir];if(!d||d.x===-old.x&&d.y===-old.y)return;p.next=dir;if(host)publish();else CKR.broadcast(window.CKR_CHANNEL,'input',{sender:CKR.user.id,dir}).catch(()=>{});}
-function publish(){if(!host||!state)return;gameSendState(state)}
-function startRound(){if(!host||!room?.guest_id)return;const reset=state?.phase==='matchover';state=freshRound(reset?[0,0]:(state?.scores||[0,0]),reset?1:(state?.round||1));state.phase='playing';paused=false;lastTick=performance.now();hud();publish();startLoop()}
-function startLoop(){if(loop)clearInterval(loop);loop=setInterval(()=>{if(!host||paused||!state||state.phase!=='playing')return;const now=performance.now();if(now-lastTick<95)return;lastTick=now;step()},95)}
-function step(){const next=state.players.map(p=>({...p,dir:p.next}));const targets=next.map(p=>({x:p.x+dirs[p.dir].x,y:p.y+dirs[p.dir].y}));const dead=[false,false];targets.forEach((t,i)=>{if(occupied(t.x,t.y))dead[i]=true});if(targets[0].x===targets[1].x&&targets[0].y===targets[1].y)dead[0]=dead[1]=true;
- if(dead[0]||dead[1]){state.phase='finished';state.winner=dead[0]&&dead[1]?null:(dead[0]?1:0);if(state.winner!==null)state.scores[state.winner]++;if(state.scores.some(s=>s>=WIN))state.phase='matchover';hud();publish();return}
- next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});state.players=next;state.tick++;if(state.tick%3===0){draw();publish()} }
-window.CKR_REMOTE_INPUT=p=>{if(!host||!p||!dirs[p.dir])return;changeDir(1,p.dir)};
-window.CKR_REMOTE_STATE=s=>{if(host||!s)return;state=s;hud()};
-setupRoomUI('tron',{initialState:()=>freshRound(),onReady:(r,isHost)=>{room=r;host=isHost;state=r.state?.players?r.state:freshRound();if(r.status==='playing'&&state.phase==='playing')startLoop();hud();document.querySelector('#ready').disabled=!host||!r.guest_id;}});
-window.CKR_ROOM_UPDATED=r=>{room=r;hud();if(r.guest_id&&state?.phase==='ready')document.querySelector('#roommsg').textContent='Dois jogadores conectados. O anfitrião pode iniciar.'};
-document.querySelector('#ready').onclick=startRound;document.querySelector('#pause').onclick=()=>{if(!host||!state)return;paused=!paused;document.querySelector('#pause').textContent=paused?'Continuar':'Pausar'};
-document.addEventListener('keydown',e=>{const map={ArrowUp:'up',w:'up',ArrowRight:'right',d:'right',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left'};const d=map[e.key];if(d){e.preventDefault();changeDir(host?0:1,d)}});
-document.querySelectorAll('[data-dir]').forEach(b=>{const go=()=>changeDir(host?0:1,b.dataset.dir);b.addEventListener('click',go);b.addEventListener('touchstart',e=>{e.preventDefault();go()},{passive:false})});
+function draw(){
+  ctx.fillStyle='#050914';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle='#14223b';ctx.lineWidth=1;
+  for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*CELL,0);ctx.lineTo(x*CELL,canvas.height);ctx.stroke()}
+  for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*CELL);ctx.lineTo(canvas.width,y*CELL);ctx.stroke()}
+  if(!state)return;
+  state.players.forEach((p,i)=>{
+    ctx.save();ctx.shadowBlur=14;ctx.shadowColor=i?'#ff4fd8':'#4deaff';ctx.strokeStyle=i?'#ff4fd8':'#4deaff';
+    ctx.lineWidth=7;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
+    p.trail.forEach((v,n)=>{const x=(v%COLS)*CELL+CELL/2,y=Math.floor(v/COLS)*CELL+CELL/2;n?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+    ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x*CELL+CELL/2,p.y*CELL+CELL/2,5,0,Math.PI*2);ctx.fill();ctx.restore();
+  });
+}
+function hud(){
+  if(!state){draw();return}
+  $('#score0').textContent=state.scores[0];$('#score1').textContent=state.scores[1];
+  $('#name0').textContent=room?.host_nick||'Jogador 1';$('#name1').textContent=room?.guest_nick||'Jogador 2';
+  const turn=$('#turn');
+  turn.textContent=state.phase==='ready'?(room?.guest_id?'Pronto para iniciar a rodada':'Aguardando adversário entrar na sala...'):
+    state.phase==='playing'?'🚦 Rodada em andamento':
+    state.phase==='finished'?(state.winner===null?'Empate na rodada!':state.winner===0?'Jogador azul venceu a rodada!':'Jogador rosa venceu a rodada!'):'Partida encerrada!';
+  if(state.phase==='matchover')turn.textContent=(state.scores[0]>=WIN?'Jogador azul':'Jogador rosa')+' venceu o campeonato!';
+  $('#ready').disabled=!host||!room?.guest_id||state.phase==='playing';
+  $('#ready').textContent=state.phase==='matchover'?'Novo campeonato':'Iniciar / Próxima rodada';
+  draw();
+}
+function occupied(x,y){
+  if(x<0||x>=COLS||y<0||y>=ROWS)return true;
+  const v=y*COLS+x;return state.players.some(p=>p.trail.includes(v));
+}
+function changeDir(index,dir){
+  if(!state||state.phase!=='playing')return;
+  const p=state.players[index],d=dirs[dir],old=dirs[p.dir];
+  if(!d||(d.x===-old.x&&d.y===-old.y))return;
+  p.next=dir;
+  if(!host&&!solo)CKR.broadcast(window.CKR_CHANNEL,'input',{sender:CKR.user.id,dir}).catch(()=>{});
+}
+function publish(){if(!host||solo||!state)return;gameSendState(state)}
+
+function startRound(){
+  if(!host||!room?.guest_id)return;
+  const reset=state?.phase==='matchover';
+  state=freshRound(reset?[0,0]:(state?.scores||[0,0]),reset?1:(state?.round||1));
+  state.phase='playing';paused=false;lastTick=performance.now();
+  hud();publish();startLoop();
+}
+function startLoop(){
+  if(loop)clearInterval(loop);
+  // intervalo curto + acumulador: evita perder passos por imprecisão do setInterval
+  loop=setInterval(()=>{
+    if(!host||paused||!state||state.phase!=='playing')return;
+    const now=performance.now();
+    if(now-lastTick<STEP_MS)return;
+    lastTick+=STEP_MS;if(now-lastTick>STEP_MS*3)lastTick=now;
+    step();
+  },20);
+}
+function botMove(){
+  const p=state.players[1],old=dirs[p.dir];
+  const free=(x,y,d,n)=>{for(let k=1;k<=n;k++)if(occupied(x+dirs[d].x*k,y+dirs[d].y*k))return false;return true};
+  const cands=Object.keys(dirs).filter(d=>!(dirs[d].x===-old.x&&dirs[d].y===-old.y));
+  const safe=cands.filter(d=>free(p.x,p.y,d,3));
+  const ok=safe.length?safe:cands.filter(d=>free(p.x,p.y,d,1));
+  if(!ok.length)return;
+  p.next=(ok.includes(p.dir)&&Math.random()>.08)?p.dir:ok[Math.random()*ok.length|0];
+}
+function step(){
+  if(solo)botMove();
+  const next=state.players.map(p=>({...p,dir:p.next}));
+  const targets=next.map(p=>({x:p.x+dirs[p.dir].x,y:p.y+dirs[p.dir].y}));
+  const dead=[false,false];
+  targets.forEach((t,i)=>{if(occupied(t.x,t.y))dead[i]=true});
+  if(targets[0].x===targets[1].x&&targets[0].y===targets[1].y)dead[0]=dead[1]=true;
+  if(dead[0]||dead[1]){
+    state.phase='finished';
+    state.winner=dead[0]&&dead[1]?null:(dead[0]?1:0);
+    if(state.winner!==null)state.scores[state.winner]++;
+    if(state.scores.some(s=>s>=WIN))state.phase='matchover';
+    hud();publish();return;
+  }
+  next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});
+  state.players=next;state.tick++;
+  draw();
+  if(!solo){
+    // delta minúsculo a cada passo (só broadcast); estado completo a cada 10 passos para ressincronizar
+    const ch=window.CKR_CHANNEL,me=window.CKR_ME;
+    if(ch&&me){
+      const payload=state.tick%10===0?state:{delta:{tick:state.tick,d:state.players.map(p=>[p.x,p.y,p.dir,p.next])}};
+      CKR.broadcast(ch,'state',{sender:me.id,state:payload}).catch(()=>{});
+    }
+  }
+}
+window.CKR_REMOTE_INPUT=p=>{if(!host||solo||!p||!dirs[p.dir])return;changeDir(1,p.dir)};
+window.CKR_REMOTE_STATE=s=>{
+  if(host||!s)return;
+  if(s.delta){
+    if(!state||state.phase!=='playing'||state.tick+1!==s.delta.tick)return; // perdeu um passo: espera o estado completo
+    s.delta.d.forEach((a,i)=>{const p=state.players[i];p.x=a[0];p.y=a[1];p.dir=a[2];p.next=a[3];p.trail.push(p.y*COLS+p.x)});
+    state.tick=s.delta.tick;draw();return;
+  }
+  state=s;hud();
+};
+
+$('#solo').onclick=()=>{
+  solo=true;host=true;paused=false;
+  room={host_nick:'Você',guest_nick:'Robô 🤖',guest_id:'bot'};
+  state=freshRound();
+  $('#roommsg').textContent='Modo treino: você é o azul contra o robô. Clique em "Iniciar".';
+  hud();startLoop();
+};
+setupRoomUI('tron',{initialState:()=>freshRound(),onReady:(r,isHost)=>{
+  solo=false;room=r;host=isHost;
+  state=r.state?.players?r.state:freshRound();
+  if(host&&r.status==='playing'&&state.phase==='playing')startLoop();
+  hud();
+}});
+window.CKR_ROOM_UPDATED=r=>{
+  if(solo)return;
+  room=r;hud();
+  if(r.guest_id&&state?.phase==='ready')$('#roommsg').textContent='Dois jogadores conectados. O anfitrião pode iniciar.';
+};
+$('#ready').onclick=startRound;
+$('#pause').onclick=()=>{if(!host||!state)return;paused=!paused;$('#pause').textContent=paused?'Continuar':'Pausar'};
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return; // não rouba as teclas do chat
+  const map={arrowup:'up',w:'up',arrowright:'right',d:'right',arrowdown:'down',s:'down',arrowleft:'left',a:'left'};
+  const d=map[e.key.toLowerCase()];
+  if(d){e.preventDefault();changeDir(host?0:1,d)}
+});
+document.querySelectorAll('[data-dir]').forEach(b=>{
+  const go=()=>changeDir(host?0:1,b.dataset.dir);
+  b.addEventListener('click',go);
+  b.addEventListener('touchstart',e=>{e.preventDefault();go()},{passive:false});
+});
 gameChat();
+draw();
 })();
 </script></body></html>
