@@ -1,0 +1,44 @@
+CKR JOGOS ONLINE — instalação
+
+ARQUIVOS
+- index.html: menu e login
+- sinuca.html: sinuca 1x1
+- futebol.html: futebol 1x1
+- domino.html: dominó online
+- tron.html: TRON online para dois jogadores
+- common.js / game-common.js: autenticação e conexão
+- style.css: visual
+- supabase.sql: tabela e políticas do banco
+
+1) SUPABASE
+O projeto foi configurado com a URL e a chave pública (publishable) que estavam no arquivo CKR Xadrez enviado.
+No Supabase, abra SQL Editor, cole TODO o conteúdo de supabase.sql e clique Run.
+A tabela nova é ckr_game_rooms; ela não apaga nem altera a tabela games do xadrez.
+
+2) AUTH
+No Supabase > Authentication > URL Configuration, adicione o endereço publicado do site em Site URL e Redirect URLs.
+Para testes, pode desativar temporariamente a confirmação de e-mail em Authentication > Providers > Email; para uso real, mantenha confirmação ativada.
+
+3) GITHUB PAGES
+Envie todos os arquivos desta pasta para uma pasta/repositório no GitHub.
+Ative Settings > Pages e abra o endereço publicado.
+Entre/crie sua conta na página inicial e depois abra um dos jogos.
+Para convidar, use Criar sala privada e compartilhe o UUID mostrado no painel. O amigo entra com o mesmo código.
+Encontrar adversário procura uma sala pública esperando.
+
+IMPORTANTE — ESTADO DE DESENVOLVIMENTO
+Esta é uma primeira versão funcional para teste, não uma plataforma pronta para produção.
+- A sincronização usa Supabase Realtime Broadcast e gravação do estado da sala.
+- O futebol é um protótipo arcade simples; a movimentação é enviada pelo anfitrião.
+- A sinuca usa física simplificada.
+- O dominó guarda o estado completo da partida no JSON da sala; um participante tecnicamente experiente pode inspecionar o estado enviado pelo navegador, inclusive as peças ocultas. Para competição com ranking/prêmios, a lógica e as mãos devem ser validadas no servidor.
+- A política RLS permite que jogadores da sala atualizem a linha da partida; para produção, recomendamos migrar movimentos para RPCs validadas no servidor e restringir atualizações por turno.
+- Não coloque a chave service_role no site. A chave publishable do arquivo é apropriada para o navegador desde que as políticas RLS estejam corretas.
+
+TESTE
+Abra em dois celulares/computadores, usando duas contas diferentes.
+1. Jogador A entra e clica Encontrar adversário ou Criar sala privada.
+2. Jogador B entra e clica Encontrar adversário ou informa o código da sala.
+3. Faça os testes de lances/movimentos e confirme a sincronização nos dois dispositivos.
+
+Se a conta antiga do xadrez já existe, use o mesmo e-mail e senha. A tabela profiles deve continuar com a estrutura id, nick e elo, conforme o projeto enviado.

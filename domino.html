@@ -1,0 +1,30 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Dominó Online</title><link rel="stylesheet" href="style.css"></head><body><main class="game-shell">
+<div class="topbar"><div class="brand">🁣 CKR DOMINÓ ONLINE</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
+<button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
+<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button>
+<a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala.</div>
+<div class="layout"><section class="playarea panel"><div class="score" id="score">Placar: 0 × 0</div><p id="turn" class="msg">Aguardando jogadores...</p><h3>Peças na mesa</h3><div id="board" class="boardline"></div><h3>Suas peças</h3><div id="hand" class="tile-hand"></div><div class="actions"><button id="pass">Comprar / Passar</button><button id="newround">Nova rodada</button></div><p class="small">Clique numa peça e escolha uma ponta. Se não tiver jogada, compre uma peça. Se o monte acabar, passe.</p></section>
+<aside class="side"><div class="panel"><b>Partida</b><p id="players">Jogador 1 × Jogador 2</p><p id="opphand" class="small">Peças do adversário: —</p><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script>
+let s=null,host=false,selected=null;
+function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function initial(){let deck=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)deck.push([a,b]);shuffle(deck);return {started:true,hands:[deck.splice(0,7),deck.splice(0,7)],pile:deck,chain:[],ends:null,turn:0,score:[0,0],passes:0,over:false};}
+function legal(t){if(!s.chain.length)return true;return t[0]===s.ends[0]||t[1]===s.ends[0]||t[0]===s.ends[1]||t[1]===s.ends[1]}
+function draw(){document.querySelector('#board').innerHTML=s.chain.map(t=>`<span class="boardtile">${t[0]} │ ${t[1]}</span>`).join('')||'<span class="small">A primeira peça ainda não foi colocada.</span>';
+const hand=document.querySelector('#hand');hand.innerHTML='';s.hands[host?0:1].forEach((t,i)=>{const b=document.createElement('button');b.className='domino-tile';b.textContent=t[0]+' | '+t[1];b.disabled=s.turn!==(host?0:1)||s.over||!legal(t);b.onclick=()=>{const left=!s.chain.length||t[0]===s.ends[0]||t[1]===s.ends[0];const right=!s.chain.length||t[0]===s.ends[1]||t[1]===s.ends[1];let side='right';if(s.chain.length&&left&&right)side=confirm('Colocar na ponta esquerda? OK = esquerda; Cancelar = direita')?'left':'right';else if(left)side='left';play(i,side)};hand.append(b)});
+document.querySelector('#turn').textContent=s.over?'Rodada encerrada':`Vez de ${s.turn===0?'Jogador 1':'Jogador 2'} ${s.turn===(host?0:1)?'(sua vez)':''}`;
+document.querySelector('#score').textContent='Placar: '+s.score[0]+' × '+s.score[1];
+document.querySelector('#opphand').textContent='Peças do adversário: '+s.hands[host?1:0].length;
+document.querySelector('#players').textContent=(window.CKR_ROOM?.host_nick||'Jogador 1')+' × '+(window.CKR_ROOM?.guest_nick||'Jogador 2')}
+function play(i,side){if(!s||s.over||s.turn!==(host?0:1))return;let hand=s.hands[s.turn],t=hand[i];if(!legal(t))return;
+if(!s.chain.length){hand.splice(i,1);s.chain.push(t);s.ends=[t[0],t[1]]}
+else if(side==='left'){if(t[1]===s.ends[0]){hand.splice(i,1);s.chain.unshift(t)}else if(t[0]===s.ends[0]){hand.splice(i,1);s.chain.unshift([t[1],t[0]])}else return;s.ends[0]=s.chain[0][0]}
+else{if(t[0]===s.ends[1]){hand.splice(i,1);s.chain.push(t)}else if(t[1]===s.ends[1]){hand.splice(i,1);s.chain.push([t[1],t[0]])}else return;s.ends[1]=s.chain[s.chain.length-1][1]}
+s.passes=0;if(!hand.length){s.over=true;s.score[s.turn]+=s.chain.flat().reduce((a,b)=>a+b,0)}else s.turn=1-s.turn;draw();gameSendState(s)}
+document.querySelector('#pass').onclick=()=>{if(!s||s.over||s.turn!==(host?0:1))return;let hand=s.hands[s.turn];if(s.pile.length){hand.push(s.pile.pop());draw();gameSendState(s);return} s.passes++;if(s.passes>=2){s.over=true;let pts=s.hands.map(h=>h.flat().reduce((a,b)=>a+b,0));if(pts[0]!==pts[1])s.score[pts[0]<pts[1]?0:1]+=Math.abs(pts[0]-pts[1]);}else s.turn=1-s.turn;draw();gameSendState(s)};
+document.querySelector('#newround').onclick=()=>{if(!host)return alert('Somente quem criou a sala pode iniciar nova rodada.');s=initial();gameSendState(s);draw()};
+window.CKR_REMOTE_STATE=(st)=>{if(st){s=st;draw()}};
+setupRoomUI('domino',{initialState:()=>initial(),onReady:(room,isHost)=>{host=isHost;s=room.state;draw()}});
+window.CKR_ROOM_UPDATED=(room)=>{if(room.guest_id)document.querySelector('#roommsg').textContent='Adversário conectado. Boa partida!'};
+gameChat();
+</script></body></html>

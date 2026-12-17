@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CKR Jogos Online</title><meta name="theme-color" content="#101a35"><link rel="stylesheet" href="style.css"></head>
+<body><main class="shell">
+<header><div class="brand">CKR <span>JOGOS ONLINE</span></div><div id="status" class="status">Conectando...</div></header>
+<section class="hero"><h1>Escolha seu jogo</h1><p>Desafie amigos ou encontre um adversário online.</p></section>
+<section class="login panel">
+<h2>Sua conta CKR</h2><div class="fields"><input id="nick" placeholder="Apelido (para cadastro)" maxlength="16"><input id="email" type="email" placeholder="E-mail"><input id="password" type="password" placeholder="Senha (mínimo 8 caracteres)"></div>
+<div class="actions"><button id="register" class="primary">Criar conta</button><button id="login">Entrar</button><button id="logout" class="secondary" hidden>Sair</button></div><p id="authmsg" class="hint">Use a mesma conta Supabase do CKR Xadrez, se desejar.</p>
+</section>
+<section class="games">
+<a class="game panel" href="sinuca.html"><div class="emoji">🎱</div><h2>CKR Sinuca</h2><p>Sinuca 1 contra 1. Mire, ajuste a força e encaçape as bolas.</p><b>Jogar sinuca →</b></a>
+<a class="game panel" href="futebol.html"><div class="emoji">⚽</div><h2>CKR Futebol 1x1</h2><p>Partida rápida de futebol com controles por teclado ou toque.</p><b>Jogar futebol →</b></a>
+<a class="game panel" href="domino.html"><div class="emoji">🁣</div><h2>CKR Dominó</h2><p>Dominó tradicional para dois jogadores online.</p><b>Jogar dominó →</b></a>
+<a class="game panel" href="tron.html"><div class="emoji">⚡</div><h2>CKR TRON Online</h2><p>Duelos de motos de luz: desvie dos rastros e sobreviva na arena.</p><b>Jogar TRON →</b></a>
+</section><footer>CKR Jogos Online • partidas entre duas pessoas</footer></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script>
+CKR.initHome();
+</script></body></html>

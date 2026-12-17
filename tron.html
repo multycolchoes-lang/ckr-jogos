@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CKR TRON Online</title><link rel="stylesheet" href="style.css">
+<style>
+.tron-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;align-items:start}
+.tron-stage{padding:12px}.tron-canvas{display:block;width:100%;max-width:900px;margin:auto;background:#050914;border:1px solid #28456c;border-radius:10px;touch-action:none}
+.tron-side{display:grid;gap:12px}.tron-score{display:flex;justify-content:space-around;gap:8px;text-align:center}.tron-score div{flex:1;padding:10px;border-radius:10px;background:#0d1830}.tron-score strong{display:block;font-size:24px}.cyan{color:#4deaff}.pink{color:#ff4fd8}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:220px;margin:12px auto}.pad button{text-align:center;font-size:22px;padding:12px 4px;touch-action:manipulation}.pad .empty{visibility:hidden}
+.hintline{font-size:13px;color:#c4d1e7;line-height:1.5}.tron-actions{display:flex;gap:8px;flex-wrap:wrap}.tron-actions button{flex:1}
+@media(max-width:850px){.tron-layout{grid-template-columns:1fr}.tron-side{grid-template-columns:1fr}.tron-stage{padding:7px}}
+</style></head>
+<body><main class="game-shell">
+<div class="topbar"><div class="brand">⚡ CKR TRON ONLINE</div><a href="index.html">← Menu de jogos</a></div>
+<div class="room-actions panel"><button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><a href="index.html" class="btn">Menu</a></div>
+<div id="roommsg" class="msg">Entre na conta pela página inicial e encontre um adversário ou crie uma sala.</div>
+<div class="tron-layout"><section class="panel tron-stage">
+<div id="turn" class="msg">Aguardando jogadores...</div>
+<canvas id="arena" class="tron-canvas" width="900" height="540" aria-label="Arena do jogo Tron"></canvas>
+<div class="tron-score"><div><span class="cyan">JOGADOR AZUL</span><strong id="score0">0</strong><small id="name0">Jogador 1</small></div><div><span class="pink">JOGADOR ROSA</span><strong id="score1">0</strong><small id="name1">Jogador 2</small></div></div>
+<div class="tron-actions"><button id="ready" class="primary" disabled>Iniciar / Próxima rodada</button><button id="pause">Pausar</button></div>
+</section><aside class="tron-side"><div class="panel"><b>Controles</b><p class="hintline">Computador: use as setas ou W A S D. Celular: use os botões abaixo. Faça curvas para escapar do seu rastro e do adversário. Não é permitido voltar diretamente para trás.</p>
+<div class="pad"><span class="empty"></span><button data-dir="up">▲</button><span class="empty"></span><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div></div>
+<div class="panel"><b>Como vencer</b><p class="hintline">Cada moto deixa uma trilha luminosa. Se bater na parede, no próprio rastro ou no rastro do adversário, perde a rodada. A partida termina quando alguém alcançar 5 pontos.</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script>
+<script>
+(()=>{
+const canvas=document.querySelector('#arena'),ctx=canvas.getContext('2d');
+const COLS=60,ROWS=36,CELL=15,WIN=5;let room=null,host=false,state=null,loop=null,lastTick=0,paused=false;
+const dirs={up:{x:0,y:-1},right:{x:1,y:0},down:{x:0,y:1},left:{x:-1,y:0}};
+function freshRound(scores=[0,0],round=1){return {started:true,round,scores,phase:'ready',winner:null,players:[{x:10,y:18,dir:'right',next:'right',trail:[18*COLS+10]},{x:49,y:18,dir:'left',next:'left',trail:[18*COLS+49]}],tick:0};}
+function draw(){ctx.fillStyle='#050914';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle='#14223b';ctx.lineWidth=1;for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*CELL,0);ctx.lineTo(x*CELL,canvas.height);ctx.stroke()}for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*CELL);ctx.lineTo(canvas.width,y*CELL);ctx.stroke()}
+ if(state){state.players.forEach((p,i)=>{ctx.save();ctx.shadowBlur=14;ctx.shadowColor=i?'#ff4fd8':'#4deaff';ctx.strokeStyle=i?'#ff4fd8':'#4deaff';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();p.trail.forEach((v,n)=>{const x=(v%COLS)*CELL+CELL/2,y=Math.floor(v/COLS)*CELL+CELL/2;n?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x*CELL+CELL/2,p.y*CELL+CELL/2,5,0,Math.PI*2);ctx.fill();ctx.restore()})}
+}
+function hud(){if(!state)return;document.querySelector('#score0').textContent=state.scores[0];document.querySelector('#score1').textContent=state.scores[1];document.querySelector('#name0').textContent=room?.host_nick||'Jogador 1';document.querySelector('#name1').textContent=room?.guest_nick||'Jogador 2';const turn=document.querySelector('#turn');turn.textContent=state.phase==='ready'?'Pronto para iniciar a rodada':state.phase==='playing'?'🚦 Rodada em andamento':state.phase==='finished'?(state.winner===0?'Jogador azul venceu a rodada!':'Jogador rosa venceu a rodada!'):'Partida encerrada!';document.querySelector('#ready').disabled=!host||!room?.guest_id||state.phase==='playing';document.querySelector('#ready').textContent=state.phase==='matchover'?'Novo campeonato':'Iniciar / Próxima rodada';if(state.phase==='matchover')turn.textContent=(state.scores[0]>=WIN?'Jogador azul':'Jogador rosa')+' venceu o campeonato!';draw()}
+function occupied(x,y){if(x<0||x>=COLS||y<0||y>=ROWS)return true;const v=y*COLS+x;return state.players.some(p=>p.trail.includes(v))}
+function changeDir(index,dir){if(!state||state.phase!=='playing')return;const p=state.players[index],d=dirs[dir],old=dirs[p.dir];if(!d||d.x===-old.x&&d.y===-old.y)return;p.next=dir;if(host)publish();else CKR.broadcast(window.CKR_CHANNEL,'input',{sender:CKR.user.id,dir}).catch(()=>{});}
+function publish(){if(!host||!state)return;gameSendState(state)}
+function startRound(){if(!host||!room?.guest_id)return;const reset=state?.phase==='matchover';state=freshRound(reset?[0,0]:(state?.scores||[0,0]),reset?1:(state?.round||1));state.phase='playing';paused=false;lastTick=performance.now();hud();publish();startLoop()}
+function startLoop(){if(loop)clearInterval(loop);loop=setInterval(()=>{if(!host||paused||!state||state.phase!=='playing')return;const now=performance.now();if(now-lastTick<95)return;lastTick=now;step()},95)}
+function step(){const next=state.players.map(p=>({...p,dir:p.next}));const targets=next.map(p=>({x:p.x+dirs[p.dir].x,y:p.y+dirs[p.dir].y}));const dead=[false,false];targets.forEach((t,i)=>{if(occupied(t.x,t.y))dead[i]=true});if(targets[0].x===targets[1].x&&targets[0].y===targets[1].y)dead[0]=dead[1]=true;
+ if(dead[0]||dead[1]){state.phase='finished';state.winner=dead[0]&&dead[1]?null:(dead[0]?1:0);if(state.winner!==null)state.scores[state.winner]++;if(state.scores.some(s=>s>=WIN))state.phase='matchover';hud();publish();return}
+ next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});state.players=next;state.tick++;if(state.tick%3===0){draw();publish()} }
+window.CKR_REMOTE_INPUT=p=>{if(!host||!p||!dirs[p.dir])return;changeDir(1,p.dir)};
+window.CKR_REMOTE_STATE=s=>{if(host||!s)return;state=s;hud()};
+setupRoomUI('tron',{initialState:()=>freshRound(),onReady:(r,isHost)=>{room=r;host=isHost;state=r.state?.players?r.state:freshRound();if(r.status==='playing'&&state.phase==='playing')startLoop();hud();document.querySelector('#ready').disabled=!host||!r.guest_id;}});
+window.CKR_ROOM_UPDATED=r=>{room=r;hud();if(r.guest_id&&state?.phase==='ready')document.querySelector('#roommsg').textContent='Dois jogadores conectados. O anfitrião pode iniciar.'};
+document.querySelector('#ready').onclick=startRound;document.querySelector('#pause').onclick=()=>{if(!host||!state)return;paused=!paused;document.querySelector('#pause').textContent=paused?'Continuar':'Pausar'};
+document.addEventListener('keydown',e=>{const map={ArrowUp:'up',w:'up',ArrowRight:'right',d:'right',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left'};const d=map[e.key];if(d){e.preventDefault();changeDir(host?0:1,d)}});
+document.querySelectorAll('[data-dir]').forEach(b=>{const go=()=>changeDir(host?0:1,b.dataset.dir);b.addEventListener('click',go);b.addEventListener('touchstart',e=>{e.preventDefault();go()},{passive:false})});
+gameChat();
+})();
+</script></body></html>
