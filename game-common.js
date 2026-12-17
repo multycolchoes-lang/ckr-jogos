@@ -16,7 +16,11 @@ function setupRoomUI(gameType, options){
         await CKR.saveState(room,room.state);
       }
       options.onReady?.(room,user.id===room.host_id);
-      sayRoom(room.status==='waiting'?'Sala criada. Compartilhe o código e aguarde o segundo jogador.':'Sala conectada. Boa partida!');
+      if (room.status === 'waiting') {
+  sayRoom('Sala criada! Código: ' + room.id + ' — Compartilhe com seu adversário.');
+} else {
+  sayRoom('Sala conectada. Boa partida!');
+}
     }catch(e){sayRoom(e.message)}
   }});
 }
