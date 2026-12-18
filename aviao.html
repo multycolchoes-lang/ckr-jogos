@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 </style></head><body><div id="wrap">
 <div id="top"><a class="p" href="index.html">←</a><div class="p" id="spd">0 KM/H</div><div class="p" id="alt">0 m</div><span class="sp"></span><button class="p" id="pause">⏸</button></div>
 <div id="bars"><div class="bar" id="hp"><i></i></div><div class="bar" id="bo"><i></i></div></div>
-<div id="mis" class="p"></div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div>
+<div id="mis" class="p"></div><div id="air" class="p" style="position:absolute;right:8px;top:76px;font-size:11px">INIMIGOS: 0 · NÍVEL 1</div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div>
 <div id="joyb"></div><div id="joyk"></div>
 <div id="btns"><button id="bm">🚀 MÍSSIL<small id="nm">4</small></button><button id="bb">💣 BOMBA<small id="nb">2</small></button><button id="bg">🔫<br>METRALHA</button><button id="bt">🔥<br>TURBO</button></div>
 <div id="end"><div id="et"></div><button onclick="location.reload()">Jogar de novo</button></div></div>
@@ -127,6 +127,16 @@ const RG=[];for(let i=0;i<6;i++){const z=-250-i*430,x=cC(z),y=H(x,z)+rnd(55,95),
 
 // ---------- estado e missões ----------
 const P={x:0,y:4.4,z:1250,yaw:0,pitch:0,roll:0,spd:0,ground:true,alive:true,hp:100,boost:1,miss:4,bomb:2,fireT:0,dead:0};
+const enemyShots=[];let nextWave=24,wave=0,enemyKills=0;
+function spawnEnemy(){
+  if(!P.alive)return;wave++;
+  const g=plane();
+  g.traverse(o=>{if(o.isMesh&&o.material&&o.material.color){o.material=o.material.clone();o.material.color.set(0xc62828)}});
+  const side=Math.random()<.5?-1:1,x=P.x+side*rnd(180,360),z=P.z-rnd(650,1050);
+  const y=Math.max(H(x,z)+100,P.y+rnd(-20,100));g.position.set(x,y,z);scene.add(g);
+  const t=addT(g,'fighter',45+wave*8,13,0,0);t.hp=t.mhp=45+wave*8;t.r=13;t.fire=rnd(1.2,2.5);t.speed=95+Math.min(65,wave*5);
+}
+function updateAirHud(){const n=TG.filter(t=>t.type==='fighter'&&t.alive).length;$('#air').textContent='INIMIGOS: '+n+' · NÍVEL '+(1+Math.floor(enemyKills/3));}
 const MIS=[{t:'DECOLE',n:1,say:'🎖️ General Boomer: Novato, segure o TURBO para decolar!'},{t:'SIGA OS ANÉIS',n:6,say:'🎖️ General Boomer: Bom! Agora voe pelos anéis no cânion. Voar, não bater!'},
  {t:'DESTRUA OS CAMINHÕES',n:4,say:'🎖️ General Boomer: Caminhões de suprimento adiante. Mire e use a metralha (ela mira sozinha) ou míssil!'},
  {t:'AFUNDE OS BARCOS',n:5,say:'🎖️ General Boomer: Siga para o mar! Barcos inimigos atiram: voe baixo. LOW = escondido e o turbo recarrega.'},
@@ -151,7 +161,7 @@ function missile(){if(P.miss<=0||!P.alive||P.ground)return;P.miss--;$('#nm').tex
 function bomb(){if(P.bomb<=0||!P.alive||P.ground)return;P.bomb--;$('#nb').textContent=P.bomb;const m=new T.Mesh(new T.SphereGeometry(1.3,8,6),mat(0x222222));m.scale.z=2;m.position.set(P.x,P.y-3,P.z);scene.add(m);
   bmb.push({m,v:fwd().multiplyScalar(P.spd*.9)})}
 function dmg(t,d){if(!t.alive)return;t.hp-=d;if(t.hp>0)return;t.alive=false;const p=t.m.position;boom(p.x,p.y+t.oy+4,p.z,t.type==='bld'?2.2:1.4);WR.push({x:p.x,y:p.y+(t.type==='bld'?5:3),z:p.z,l:14});
-  if(t.type==='bld'&&t.b)t.b.visible=false;if(t.mis===mi&&t.mis>0)prog()}
+  if(t.type==='bld'&&t.b)t.b.visible=false;if(t.type==='fighter'){t.m.visible=false;enemyKills++;say('✈️ Avião inimigo abatido! '+enemyKills+' vitória(s) aérea(s).');updateAirHud()}if(t.mis===mi&&t.mis>0)prog()}
 function blast(x,y,z,r,d){boom(x,y,z,1.3);for(const t of TG){if(!t.alive)continue;const p=t.m.position;if(dist3(x,y,z,p.x,p.y,p.z)<r+t.r)dmg(t,d)}}
 
 // ---------- controles ----------
@@ -168,7 +178,7 @@ addEventListener('keydown',e=>{AU.init();const k=e.key.toLowerCase();K[k]=1;if(k
 
 // ---------- laço ----------
 let last=performance.now(),tt=0,wf=0;const wv=new T.Vector3();
-function crash(){if(!P.alive)return;P.alive=false;P.dead=2.6;PL.visible=false;boom(P.x,P.y,P.z,2.2);WR.push({x:P.x,y:Math.max(P.y,H(P.x,P.z)),z:P.z,l:8})}
+function crash(){if(!P.alive)return;P.alive=false;P.dead=2.6;PL.visible=false;for(const s of enemyShots)s.l=0;boom(P.x,P.y,P.z,2.2);WR.push({x:P.x,y:Math.max(P.y,H(P.x,P.z)),z:P.z,l:8})}
 function respawn(){Object.assign(P,{x:ck.x,y:ck.y,z:ck.z,yaw:ck.yaw,pitch:0,roll:0,ground:ck.g,spd:ck.g?0:164,hp:100,alive:true,dead:0});PL.visible=true;say('🎖️ General Boomer: Você caiu! Tente de novo, novato.')}
 function frame(now){
   requestAnimationFrame(frame);let dt=Math.min(.05,(now-last)/1000);last=now;if(paused||win){R.render(scene,cam);return}
@@ -187,7 +197,7 @@ function frame(now){
     const f=fwd();P.x+=f.x*P.spd*dt;P.y+=f.y*P.spd*dt;P.z+=f.z*P.spd*dt;
     if(!P.ground){const gh=H(P.x,P.z);if(P.y<gh+2.5||P.y<2)crash()}
     PL.position.set(P.x,P.y,P.z);PL.rotation.set(P.pitch,P.yaw,P.roll,'YXZ');const bs=bst?1.6:.8;PL.fl0.scale.set(1,1,bs);PL.fl2.scale.set(1,1,bs);
-    if((hold.g||K[' '])&&!P.ground)shoot();P.fireT-=dt;
+    if((hold.g||K[' '])&&!P.ground)shoot();P.fireT-=dt;updateAirHud();
     if(mi===0&&!P.ground&&P.y>40){prog()}
     if(mi===1&&RG[rgi]){const r=RG[rgi],dz=P.z-r.z;if(r.prev!==undefined&&r.prev>0&&dz<=0&&Math.hypot(P.x-r.x,P.y-r.y)<46){r.m.material.color.set(0x35e04a);rgi++;prog()}r.prev=dz}
     AU.eng(P.spd/250);
@@ -208,8 +218,33 @@ function frame(now){
     if(ex){blast(p.x,p.y,p.z,35,140);scene.remove(m.m);mis.splice(i,1)}}
   for(let i=bmb.length-1;i>=0;i--){const b=bmb[i];b.v.y-=55*dt;b.m.position.addScaledVector(b.v,dt);b.m.lookAt(b.m.position.clone().add(b.v));const p=b.m.position;
     if(p.y<=Math.max(0,H(p.x,p.z))){if(p.y<=1&&H(p.x,p.z)<0)splash(p.x,p.z);blast(p.x,p.y+2,p.z,70,160);scene.remove(b.m);bmb.splice(i,1)}}
+  // combate aéreo: esquadrões inimigos aparecem após 24 segundos
+  if(tt>=nextWave&&P.alive){spawnEnemy();if(wave%3===0)spawnEnemy();nextWave=tt+Math.max(13,27-wave*.7);updateAirHud()}
+  for(const t of TG){if(t.type!=='fighter'||!t.alive)continue;const p=t.m.position;
+    const dx=P.x-p.x,dy=(P.y+5)-p.y,dz=P.z-p.z,dist=Math.hypot(dx,dy,dz);
+    const desired=Math.atan2(-dx,-dz);let da=((desired-t.m.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI;
+    t.m.rotation.y+=Math.max(-1,Math.min(1,da))*dt*1.35;
+    const dir=new T.Vector3(-Math.sin(t.m.rotation.y),0,-Math.cos(t.m.rotation.y));
+    p.x+=dir.x*t.speed*dt;p.z+=dir.z*t.speed*dt;
+    p.y+=(Math.max(H(p.x,p.z)+75,Math.min(H(p.x,p.z)+230,P.y+30))-p.y)*Math.min(1,dt*.7);
+    t.m.rotation.x=Math.max(-.35,Math.min(.35,-dy*.0015));
+    t.fire-=dt;
+    if(t.fire<=0&&dist<1250&&P.alive){t.fire=Math.max(.8,2.4-wave*.035);const v=new T.Vector3(dx,dy,dz).normalize().multiplyScalar(250+wave*5);
+      const shot=new T.Mesh(new T.SphereGeometry(1.7,7,6),bas(0xff4a32));shot.position.copy(p);scene.add(shot);enemyShots.push({m:shot,v,l:5})}
+    if(dist>2600){t.alive=false;scene.remove(t.m)}
+  }
+  for(let i=enemyShots.length-1;i>=0;i--){const s=enemyShots[i];s.m.position.addScaledVector(s.v,dt);s.l-=dt;const q=s.m.position;
+    if(P.alive&&dist3(q.x,q.y,q.z,P.x,P.y,P.z)<9){P.hp-=12;shake=.55;boom(q.x,q.y,q.z,.35);s.l=0}
+    if(s.l<=0||q.y<H(q.x,q.z)){scene.remove(s.m);enemyShots.splice(i,1)}
+  }
+  // colisão com edifícios: tocar no prédio destrói o avião
+  if(P.alive&&!P.ground){for(const t of TG){if(t.type!=='bld'||!t.alive)continue;const b=t.m.position;
+    const rx=t.m.geometry.parameters.width*(t.m.scale.x||1)*.5+5,rz=t.m.geometry.parameters.depth*(t.m.scale.z||1)*.5+5;
+    if(Math.abs(P.x-b.x)<rx&&Math.abs(P.z-b.z)<rz&&P.y>H(P.x,P.z)&&P.y<b.y+t.h/2+8){
+      say('💥 COLISÃO COM PRÉDIO! AVIÃO DESTRUÍDO.');crash();break}
+  }}
   // alvos
-  for(const t of TG){const p=t.m.position;
+  for(const t of TG){const p=t.m.position;if(t.type==='fighter')continue;
     if(t.type==='truck'){if(t.alive){t.z0+=t.dir*t.sp*dt;if(t.z0>-1500||t.z0<-3300)t.dir*=-1;const x=cC(t.z0);p.set(x,H(x,t.z0)+.2,t.z0);t.m.rotation.y=t.dir>0?PI:0}else{t.m.rotation.z=Math.min(2.5,t.m.rotation.z+dt*2);}}
     else if(t.type==='boat'){if(t.alive){t.a+=dt*.06;p.set(t.cx+Math.cos(t.a)*t.rad,Math.sin(tt*1.4+t.cx)*.6,t.cz+Math.sin(t.a)*t.rad);t.m.rotation.y=-t.a;t.m.rotation.z=Math.sin(tt*1.2+t.cz)*.06;
         t.fire-=dt;if(t.fire<=0&&P.alive&&dist3(p.x,p.y,p.z,P.x,P.y,P.z)<900){t.fire=rnd(1.5,3);emit(p.x,p.y+5,p.z,(P.x-p.x)*.6,(P.y-p.y)*.6,(P.z-p.z)*.6,1,6,0,0xffdd55,true);if(Math.random()<.4){P.hp-=7;shake=.4}}}
