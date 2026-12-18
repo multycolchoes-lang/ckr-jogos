@@ -179,7 +179,8 @@ function frame(now){
     if(bst)P.boost=Math.max(0,P.boost-dt*.22);
     const agl=P.y-H(P.x,P.z),low=!P.ground&&agl<90;if(low)P.boost=Math.min(1,P.boost+dt*.25);else P.boost=Math.min(1,P.boost+dt*.02);
     if(P.ground){P.spd+=(bst?70:12)*dt;P.yaw-=sx*.25*dt*Math.min(1,P.spd/40);P.y=4.4;P.pitch=0;P.roll=0;
-      if(P.spd>78){P.ground=false;P.pitch=.2}}
+      // Ao atingir a velocidade, sobe acima do terreno antes de ativar a colisão.
+      if(P.spd>78){P.ground=false;P.y=H(P.x,P.z)+12;P.pitch=.32}}
     else{P.roll+=(-sx*.95-P.roll)*Math.min(1,dt*4);P.yaw+=P.roll*1.1*dt;
       P.pitch+=-sy*.9*dt;if(Math.abs(sy)<.1)P.pitch*=1-dt*.7;P.pitch=Math.max(-1.1,Math.min(1.1,P.pitch));
       const tg=bst?250:164;P.spd+=(tg-P.spd)*Math.min(1,dt*.8)-Math.sin(P.pitch)*40*dt}
