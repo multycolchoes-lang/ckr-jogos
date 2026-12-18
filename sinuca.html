@@ -1,17 +1,30 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CKR Jogos"><title>CKR Sinuca</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png"></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">🎱 CKR SINUCA</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
+<select id="mode">
+  <option value="classic">Clássico (7 bolas)</option>
+  <option value="rapid">⚡ Bola 8 rápida (20s por jogada)</option>
+</select>
 <button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
-<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="cpu">🤖 Jogar contra o computador</button><button id="solo">Treinar sozinho</button>
+<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="copylink">🔗 Copiar link</button>
+<select id="diff" title="Dificuldade do computador">
+  <option value="2">IA fácil</option>
+  <option value="1" selected>IA normal</option>
+  <option value="0.3">IA difícil</option>
+</select>
+<button id="cpu">🤖 Jogar contra o computador</button><button id="solo">Treinar sozinho</button><button id="precision">🎯 Desafio de precisão</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala. Ou clique em "Jogar contra o computador" / "Treinar sozinho".</div>
-<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
+<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><div class="msg" id="timer"></div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
 <aside class="side"><div class="panel"><b>Jogadores</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
 const cv=document.querySelector('#table'),ctx=cv.getContext('2d');
 let state=null,host=false,solo=false,cpu=false,aiTimer=null,drag=null,anim=false,spectating=false,pendingFinal=null,shotPot=0,lastT=0,acc=0;
+let mode='classic',turnLeft=0,turnTimer=null,timerRunning=false,level=0;
+const TURN_SECS=20;
 const W=900,H=500,R=13,STEP=1000/60,pockets=[[25,25],[450,18],[875,25],[25,475],[450,482],[875,475]];
 const dist=(dx,dy)=>Math.sqrt(dx*dx+dy*dy); // sem Math.hypot: resultado idêntico em todos os navegadores
 const myTurn=()=>solo?!(cpu&&state.turn===1):state.turn===(host?0:1);
 const hasOpponent=()=>solo||!!window.CKR_ROOM?.guest_id;
+const $=s=>document.querySelector(s);
 
 // ---- sons (só tocam; não alteram a física, então não afetam a sincronia online) ----
 const lastSnd={};
@@ -22,11 +35,28 @@ function snd(name,v){
   window.CKRSound?.play(name,v);
 }
 
-function initial(){
+// ---- estados iniciais ----
+function initial(m='classic'){
   let balls=[{x:220,y:250,vx:0,vy:0,n:0}],n=1;
   for(let row=0;row<5;row++)for(let j=0;j<=row;j++){balls.push({x:625+row*24,y:250-row*14+j*28,vx:0,vy:0,n:n++})}
-  return {started:true,balls,turn:0,potted:[0,0],winner:null};
+  return {started:true,balls,turn:0,potted:[0,0],winner:null,mode:m};
 }
+// Desafio de precisão: ajuste as posições e o limite de tacadas como quiser
+const LEVELS=[
+  {shots:3,balls:[[150,120]]},
+  {shots:4,balls:[[150,120],[150,380]]},
+  {shots:5,balls:[[150,120],[150,380],[700,120]]},
+  {shots:5,balls:[[450,100],[450,400],[700,250]]},
+  {shots:6,balls:[[300,120],[300,380],[600,120],[600,380]]},
+];
+function precisionState(lv){
+  const L=LEVELS[lv%LEVELS.length];
+  const balls=[{x:220,y:250,vx:0,vy:0,n:0}];
+  L.balls.forEach(([x,y],i)=>balls.push({x,y,vx:0,vy:0,n:i+1}));
+  return {started:true,balls,turn:0,potted:[0,0],winner:null,mode:'precision',shots:L.shots,level:lv};
+}
+
+// ---- desenho ----
 function draw(){
   ctx.clearRect(0,0,W,H);ctx.fillStyle='#754421';ctx.fillRect(0,0,W,H);ctx.fillStyle='#12633f';ctx.fillRect(18,18,W-36,H-36);
   pockets.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,22,0,7);ctx.fillStyle='#080808';ctx.fill()});
@@ -48,16 +78,56 @@ function nameOf(i){
   if(cpu)return i===0?'Você':'🤖 Computador';
   return i===0?(window.CKR_ROOM?.host_nick||'Jogador 1'):(window.CKR_ROOM?.guest_nick||'Jogador 2');
 }
+function updateTimerHud(){
+  const el=$('#timer');
+  if(!state){el.textContent='';return}
+  if(state.mode==='precision')el.textContent='🎯 Fase '+(state.level+1)+' · Tacadas restantes: '+state.shots;
+  else if(state.mode==='rapid')el.textContent='⏱ '+turnLeft+'s';
+  else el.textContent='';
+}
 function updateHud(){
   if(!state)return;
-  const t=document.querySelector('#turn');
+  const t=$('#turn');
+  if(state.mode==='precision'){
+    if(state.winner===0)t.textContent='✅ Fase concluída! Clique em "Desafio de precisão" para a próxima.';
+    else if(state.winner===1)t.textContent='❌ Acabaram as tacadas. Clique em "Desafio de precisão" para tentar de novo.';
+    else t.textContent='Encaçape todas as bolas dentro do limite de tacadas.';
+    $('#score').textContent='Bolas encaçapadas: '+state.potted[0];
+    $('#names').textContent='Desafio de precisão (solo)';
+    updateTimerHud();draw();return;
+  }
   if(state.winner!==null)t.textContent='Partida encerrada! Vencedor: '+nameOf(state.winner);
   else if(!hasOpponent())t.textContent='Aguardando adversário entrar na sala...';
   else t.textContent='Vez de '+nameOf(state.turn)+(myTurn()&&!solo?' (sua vez)':'')+(cpu&&state.turn===0?' (sua vez)':'');
-  document.querySelector('#score').textContent=`Bolas encaçapadas: ${state.potted[0]} × ${state.potted[1]}`;
-  document.querySelector('#names').textContent=cpu?'Você × 🤖 Computador':solo?'Modo treino (2 jogadores no mesmo aparelho)':nameOf(0)+' × '+(window.CKR_ROOM?.guest_nick||'Aguardando...');
-  draw();
+  $('#score').textContent=`Bolas encaçapadas: ${state.potted[0]} × ${state.potted[1]}`;
+  $('#names').textContent=cpu?'Você × 🤖 Computador':solo?'Modo treino (2 jogadores no mesmo aparelho)':nameOf(0)+' × '+(window.CKR_ROOM?.guest_nick||'Aguardando...');
+  updateTimerHud();draw();
 }
+
+// ---- timer da Bola 8 rápida ----
+function stopTurnTimer(){clearInterval(turnTimer);timerRunning=false}
+function startTurnTimer(){
+  stopTurnTimer();
+  mode=state?.mode||mode;
+  turnLeft=TURN_SECS;
+  updateTimerHud();
+  if(mode!=='rapid'||!state||state.winner!==null)return;
+  timerRunning=true;
+  turnTimer=setInterval(()=>{
+    if(anim||!state||state.winner!==null||!hasOpponent())return; // não conta durante a bola rolando
+    turnLeft--;updateTimerHud();
+    if(turnLeft<=0){
+      stopTurnTimer();
+      drag=null;
+      // só quem está na vez passa a jogada e avisa o outro
+      if((solo&&!cpu)||myTurn()){
+        state.turn=1-state.turn;updateHud();
+        gameSendState(state);startTurnTimer();maybeAI();
+      }
+    }
+  },1000);
+}
+
 // Um passo fixo de física (1/60 s). Determinístico: os dois navegadores chegam ao mesmo resultado.
 function stepPhysics(){
   let moving=false;
@@ -99,7 +169,15 @@ function loop(t){
   if(moving)requestAnimationFrame(loop);else endShot();
 }
 function startAnim(){anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)}
+
 function resolveTurn(){
+  if(state.mode==='precision'){
+    state.shots--;
+    const left=state.balls.some(b=>b.n>0&&!b.gone);
+    if(!left){state.winner=0;level++;window.CKRSound?.play('win')} // venceu a fase
+    else if(state.shots<=0){state.winner=1}                        // acabaram as tacadas
+    return;
+  }
   const scored=state.potted[state.turn]>shotPot;
   if(state.potted[state.turn]>=7){state.winner=state.turn;window.CKRSound?.play('win')}
   else if(!scored)state.turn=1-state.turn; // quem encaçapa joga de novo
@@ -109,9 +187,10 @@ function endShot(){
   if(spectating){ // quem assiste usa o estado oficial enviado por quem tacou
     spectating=false;
     if(pendingFinal){state=pendingFinal;pendingFinal=null}else resolveTurn();
-    updateHud();return;
+    updateHud();startTurnTimer();return;
   }
   resolveTurn();updateHud();gameSendState(state);
+  startTurnTimer();
   maybeAI();
 }
 
@@ -127,6 +206,7 @@ function segDist(px,py,ax,ay,bx,by){
 }
 function aiShoot(){
   if(!cpu||!state||anim||state.winner!==null||state.turn!==1)return;
+  const DIFF=parseFloat($('#diff').value)||1; // 2 fácil · 1 normal · 0.3 difícil
   const cue=state.balls[0],live=state.balls.filter(b=>b.n>0&&!b.gone);
   if(!live.length)return;
   let best=null;
@@ -153,7 +233,7 @@ function aiShoot(){
     for(const b of live){const d=dist(b.x-cue.x,b.y-cue.y);if(d<nd){nd=d;n=b}}
     best={ax:n.x,ay:n.y,total:nd+150,err:.08};
   }
-  const ang=Math.atan2(best.ay-cue.y,best.ax-cue.x)+(Math.random()-.5)*2*best.err;
+  const ang=Math.atan2(best.ay-cue.y,best.ax-cue.x)+(Math.random()-.5)*2*best.err*DIFF;
   const power=Math.max(6,Math.min(16,best.total/66.7*1.6+2));
   cue.vx=Math.cos(ang)*power;cue.vy=Math.sin(ang)*power;
   shotPot=state.potted[state.turn];
@@ -161,6 +241,7 @@ function aiShoot(){
   startAnim();
 }
 
+// ---- entrada do jogador ----
 function pointer(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
 cv.onpointerdown=e=>{
   if(!state||anim||state.winner!==null||!hasOpponent()||!myTurn())return;
@@ -187,28 +268,69 @@ cv.onpointercancel=()=>{drag=null;draw()};
 window.CKR_REMOTE_STATE=(s)=>{
   if(!s)return;
   if(s.shot){ // o adversário tacou: simula o mesmo movimento aqui, ao vivo
-    drag=null;state=s.base;
+    drag=null;state=s.base;mode=state.mode||'classic';
     const cue=state.balls[0];cue.vx=s.shot.vx;cue.vy=s.shot.vy;
     shotPot=state.potted[state.turn];spectating=true;pendingFinal=null;
     snd('shot',.03+dist(s.shot.vx,s.shot.vy)/18*.08);
     updateHud();startAnim();return;
   }
   if(anim){if(spectating)pendingFinal=s;return}
-  state=s;updateHud();
+  state=s;mode=state.mode||'classic';updateHud();startTurnTimer();
 };
+
+// ---- modos locais ----
 function startLocal(vsCpu){
-  clearTimeout(aiTimer);
-  solo=true;cpu=vsCpu;host=true;anim=false;state=initial();
-  document.querySelector('#roommsg').textContent=vsCpu
+  clearTimeout(aiTimer);stopTurnTimer();
+  solo=true;cpu=vsCpu;host=true;anim=false;
+  state=initial($('#mode').value);mode=state.mode;
+  $('#roommsg').textContent=vsCpu
     ?'Você joga contra o computador. Clique na bola branca e arraste para trás para tacar.'
     :'Modo treino: os dois jogadores jogam neste aparelho. Clique na bola branca e arraste para trás.';
   window.CKRSound?.play('click');
-  updateHud();
+  updateHud();startTurnTimer();
 }
-document.querySelector('#solo').onclick=()=>startLocal(false);
-document.querySelector('#cpu').onclick=()=>startLocal(true);
-setupRoomUI('sinuca',{initialState:()=>initial(),onReady:(room,isHost)=>{clearTimeout(aiTimer);solo=false;cpu=false;host=isHost;state=room.state;updateHud()}});
-window.CKR_ROOM_UPDATED=(room)=>{if(room.status==='playing'&&room.guest_id){document.querySelector('#roommsg').textContent='Adversário conectado. Partida liberada.';updateHud()}};
+$('#solo').onclick=()=>startLocal(false);
+$('#cpu').onclick=()=>startLocal(true);
+$('#precision').onclick=()=>{
+  clearTimeout(aiTimer);stopTurnTimer();
+  solo=true;cpu=false;host=true;anim=false;
+  state=precisionState(level);mode='precision';
+  $('#roommsg').textContent='Desafio de precisão: encaçape todas as bolas dentro do limite de tacadas.';
+  window.CKRSound?.play('click');
+  updateHud();
+};
+
+// ---- sala online ----
+setupRoomUI('sinuca',{
+  initialState:()=>initial($('#mode').value),
+  onReady:(room,isHost)=>{
+    clearTimeout(aiTimer);solo=false;cpu=false;host=isHost;
+    state=room.state;mode=state.mode||'classic';
+    updateHud();startTurnTimer();
+  }
+});
+window.CKR_ROOM_UPDATED=(room)=>{
+  if(room.status==='playing'&&room.guest_id){
+    $('#roommsg').textContent='Adversário conectado. Partida liberada.';
+    updateHud();
+    if(!timerRunning)startTurnTimer();
+  }
+};
+
+// ---- entrar / copiar link da sala ----
+$('#copylink').onclick=async()=>{
+  const code=(window.CKR_ROOM?.id||$('#roomcode').value||'').toString().trim();
+  if(!code){$('#roommsg').textContent='Crie uma sala (ou digite o código) para gerar o link.';return}
+  const url=location.origin+location.pathname+'?sala='+encodeURIComponent(code);
+  try{await navigator.clipboard.writeText(url);$('#roommsg').textContent='Link copiado: '+url}
+  catch(e){$('#roommsg').textContent='Copie o link: '+url}
+};
+const salaParam=new URLSearchParams(location.search).get('sala');
+if(salaParam){
+  $('#roomcode').value=salaParam;
+  setTimeout(()=>$('#join').click(),800); // espera o login carregar
+}
+
 gameChat();
 draw();
 </script></body></html>
