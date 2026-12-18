@@ -63,9 +63,9 @@ function draw(){
   (state?.balls||[]).forEach(b=>{
     if(b.gone)return;
     ctx.beginPath();ctx.arc(b.x,b.y,R,0,7);
-    ctx.fillStyle=b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#fff'][b.n%4];ctx.fill();
+    ctx.fillStyle=b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#8e44ad'][b.n%4];ctx.fill();
     ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.stroke();
-    if(b.n>0){ctx.fillStyle='#111';ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)}
+    if(b.n>0){ctx.fillStyle=b.n%4===0?'#111':'#fff';ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)}
   });
   if(drag&&state){
     const cue=state.balls[0];
