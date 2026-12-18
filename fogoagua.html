@@ -1,26 +1,26 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Fogo & Água</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CKR Jogos"><title>CKR Fogo & Água</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
 .fa-canvas{max-width:960px!important;background:#0a1124}
 .fa-pad{display:flex;gap:10px;justify-content:center;margin:10px 0}
-.fa-pad button{min-width:70px;font-size:24px;padding:14px 10px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.fa-pad button{min-width:70px;font-size:24px;padding:14px 10px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .fa-tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 </style></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">🔥💧 CKR FOGO & ÁGUA</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
 <button id="find" class="primary">Encontrar parceiro</button><button id="create">Criar sala privada</button>
-<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="solo">Treinar sozinho</button>
+<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="cpu">🤖 Jogar com o computador</button><button id="solo">Treinar sozinho</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar parceiro ou criar sala. Ou clique em "Treinar sozinho".</div>
 <div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div>
 <canvas id="cv" class="gamecanvas fa-canvas" width="960" height="576"></canvas>
 <div class="score" id="score">🔥 Gemas: 0/0 &nbsp; 💧 Gemas: 0/0</div>
 <div class="fa-pad"><button data-k="l">◀</button><button data-k="u">▲</button><button data-k="r">▶</button></div>
-<div class="fa-tools"><button id="restart">↺ Reiniciar fase</button><label class="small">Ir para a fase <input id="lvlnum" type="number" min="1" max="100" value="1" style="width:68px"></label><button id="golvl">Ir</button></div>
+<div class="fa-tools"><button id="swap" hidden></button><button id="restart">↺ Reiniciar fase</button><label class="small">Ir para a fase <input id="lvlnum" type="number" min="1" max="100" value="1" style="width:68px"></label><button id="golvl">Ir</button></div>
 <p class="small">100 fases, cada vez mais difíceis (o progresso fica salvo neste aparelho). Jogo cooperativo: o anfitrião é o <b>Fogo 🔥</b> e o convidado é a <b>Água 💧</b>. Fogo atravessa lava, Água atravessa água; o <b>verde</b> mata os dois. Cada um deve chegar à sua porta ao mesmo tempo. Botões no chão abrem os portões enquanto alguém estiver em cima. Controles: setas ou W A D. No modo treino: Fogo = W A D, Água = setas.</p></section>
 <aside class="side"><div class="panel"><b>Equipe</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
 (()=>{
 const cv=document.querySelector('#cv'),ctx=cv.getContext('2d'),$=s=>document.querySelector(s);
 const TS=32,COLS=30,ROWS=18,PW=22,PH=30,SPD=3,GRAV=.5,JUMP=-10.2,MAXFALL=12,STEP=1000/60;
-let host=false,solo=false,level=0,won=false,grid=[],gems=[],plates=[],gates=[],pl=[],gateOpen={1:false,2:false};
+let cpu=false,ctrl=0,host=false,solo=false,level=0,won=false,grid=[],gems=[],plates=[],gates=[],pl=[],gateOpen={1:false,2:false};
 let rstN=0,doorTimer=0,tickN=0,bannerText='',bannerT=0,announced=false;
 const seen=new Set(),k={},touch={};
 const savedLvl=()=>{try{return Math.min(LEVEL_COUNT-1,Math.max(0,+localStorage.getItem('ckr_fa_nivel')||0))}catch(e){return 0}};
@@ -157,7 +157,7 @@ function genLevel(n,g){
 /*GEN_END*/
 
 function loadLevel(n){
- level=n;doorTimer=0;won=n>=LEVEL_COUNT;
+ level=n;doorTimer=0;plan=[];planKey='';wait=0;won=n>=LEVEL_COUNT;
  const li=$('#lvlnum');if(li&&!won&&document.activeElement!==li)li.value=n+1;
  if(won){updateHud();return}
  const g=blank();buildLevel(n,g);
@@ -200,15 +200,14 @@ function moveY(p,dy){
  }
 }
 const tileAt=(x,y)=>{const c=Math.floor(x/TS),r=Math.floor(y/TS);return(r<0||r>=ROWS||c<0||c>=COLS)?'#':grid[r][c]};
-function hazard(i){
- const p=pl[i];
+function hazard(i,p=pl[i]){
  for(const y of [p.y+PH-3,p.y+PH/2]){
   const ch=tileAt(p.x+PW/2,y);
   if(ch==='g'||(i===0&&ch==='a')||(i===1&&ch==='l'))return true;
  }
  return false;
 }
-const atDoor=i=>tileAt(pl[i].x+PW/2,pl[i].y+PH/2)===(i?'o':'e');
+const atDoor=(i,p=pl[i])=>tileAt(p.x+PW/2,p.y+PH/2)===(i?'o':'e');
 function updateGates(){
  const held={1:false,2:false},inside={1:false,2:false};
  for(const q of plates){
@@ -220,7 +219,12 @@ function updateGates(){
  gateOpen[1]=held[1]||inside[1];gateOpen[2]=held[2]||inside[2];
 }
 function intent(i){
- if(solo)return i===0?{l:k.KeyA,r:k.KeyD,u:k.KeyW||touch.u||k.Space}:{l:k.ArrowLeft,r:k.ArrowRight,u:k.ArrowUp};
+ if(cpu&&i===1)return botInput(1);
+ if(solo&&!cpu){
+  const t=i===ctrl?touch:{};
+  const key=i===0?{l:k.KeyA,r:k.KeyD,u:k.KeyW||k.Space}:{l:k.ArrowLeft,r:k.ArrowRight,u:k.ArrowUp};
+  return {l:key.l||t.l,r:key.r||t.r,u:key.u||t.u};
+ }
  return {l:k.KeyA||k.ArrowLeft||touch.l,r:k.KeyD||k.ArrowRight||touch.r,u:k.KeyW||k.ArrowUp||k.Space||touch.u};
 }
 function updatePlayer(i){
@@ -230,6 +234,60 @@ function updatePlayer(i){
  moveX(p,p.vx);
  p.vy=Math.min(p.vy+GRAV,MAXFALL);
  moveY(p,p.vy);
+}
+
+// ---------- Parceiro do computador ----------
+// Busca (em largura) o caminho usando a mesma física do jogo.
+let plan=[],planKey='',wait=0;
+const overlap=(p,q)=>p.x<(q.c+1)*TS&&p.x+PW>q.c*TS&&p.y+PH>q.r*TS+20&&p.y<(q.r+1)*TS;
+const onPlate=q=>p=>p.on&&overlap(p,q)&&p.x+PW>q.c*TS+6&&p.x<(q.c+1)*TS-6;
+function search(i,test,gemList){
+ const s=pl[i],start={x:s.x,y:s.y,vy:s.vy,on:s.on,got:false},q=[start],vis=new Set();
+ const done=n=>(!gemList||n.got)&&test(n);
+ if(done(start))return[];
+ for(let h=0;h<q.length&&q.length<60000;h++)for(const d of [1,-1,0])for(const u of [false,true]){
+  if(u&&!q[h].on)continue;
+  const n={...q[h],prev:q[h],in:{l:d<0,r:d>0,u},len:0};let dead=false;
+  while(n.len<4){
+   if(u&&n.on){n.vy=JUMP;n.on=false}
+   moveX(n,d*SPD);n.vy=Math.min(n.vy+GRAV,MAXFALL);moveY(n,n.vy);n.len++;
+   if(hazard(i,n)){dead=true;break}
+   if(gemList&&gemList.some(g=>Math.abs(g.x-n.x-PW/2)<20&&Math.abs(g.y-n.y-PH/2)<22))n.got=true;
+   if(done(n)){const path=[];for(let m=n;m.prev;m=m.prev)for(let f=0;f<m.len;f++)path.push(m.in);return path.reverse()}
+  }
+  if(dead)continue;
+  const key=[n.x>>2,n.y>>2,Math.round(n.vy/2),+n.on,+n.got].join();
+  if(!vis.has(key)){vis.add(key);q.push(n)}
+ }
+ return null;
+}
+function botInput(i,lead){
+ const me=pl[i],other=pl[1-i];
+ let gate=null;
+ for(const c of [...new Set(gates.map(t=>t.c))].sort((a,b)=>a-b))if(!(me.x>=(c+1)*TS&&other.x>=(c+1)*TS)){gate=gates.find(t=>t.c===c);break}
+ const gemList=gems.filter(g=>g.t===i&&!g.taken);
+ let plate=null,useGems=true,held=false;
+ if(gate){
+  const mine=plates.filter(q=>q.g===gate.g),dist=q=>Math.abs(q.c-gate.c);
+  const near=mine.filter(q=>q.c<gate.c).sort((a,b)=>dist(a)-dist(b))[0];
+  const far=mine.filter(q=>q.c>gate.c).sort((a,b)=>dist(a)-dist(b))[0];
+  held=mine.some(q=>overlap(other,q));
+  if(me.x>=(gate.c+1)*TS||held){plate=far;useGems=false}
+  else if(!lead){plate=near;useGems=other.x<(gate.c-6)*TS}
+ }
+ const key=[gate?gate.c:-1,plate?plate.c:-1,held,useGems,gemList.length].join();
+ if(key!==planKey){planKey=key;plan=[];wait=0}
+ if(!plan.length){
+  if(wait>0){wait--;return{}}
+  const saved={...gateOpen};
+  for(const g of [1,2])gateOpen[g]=plates.some(q=>q.g===g&&overlap(other,q))||gates.some(t=>t.g===g&&pl.some(p=>p.x<(t.c+1)*TS&&p.x+PW>t.c*TS&&p.y+PH>t.r*TS&&p.y<(t.r+1)*TS));
+  let path=useGems&&gemList.length?search(i,p=>p.on,gemList):null;
+  if(!path||!path.length)path=search(i,plate?(p=>onPlate(plate)(p)&&(plate.c<gate.c||p.x>=(gate.c+1)*TS)):gate?(p=>false):(p=>p.on&&atDoor(i,p)));
+  Object.assign(gateOpen,saved);
+  plan=path?path.slice():[];
+  if(!plan.length)wait=30;
+ }
+ return plan.shift()||{};
 }
 
 // ---------- Rede ----------
@@ -245,7 +303,7 @@ function sendRst(n,msg){
 }
 function applyRst(r){if(!r||seen.has(r.id))return;seen.add(r.id);loadLevel(r.level);banner(r.msg)}
 window.CKR_REMOTE_STATE=st=>{
- if(!st)return;
+ if(!st||solo)return;
  if(st.rst){applyRst(st.rst);return}
  if(st.p&&pl.length){
   const r=pl[remIdx()];
@@ -350,7 +408,7 @@ function updateHud(){
  tn.textContent=won?'🏆 Vocês venceram todas as fases!':!active()?'Aguardando parceiro entrar na sala...':`Fase ${level+1}/${LEVEL_COUNT} — ${levelName(level)}`;
  const cnt=(t,all)=>gems.filter(g=>g.t===t&&(all||g.taken)).length;
  $('#score').textContent=`🔥 Gemas: ${cnt(0)}/${cnt(0,1)}   💧 Gemas: ${cnt(1)}/${cnt(1,1)}`;
- $('#names').textContent=solo?'🔥 Fogo (W A D) × 💧 Água (setas) — modo treino':'🔥 '+(window.CKR_ROOM?.host_nick||'Fogo')+'  ×  💧 '+(window.CKR_ROOM?.guest_nick||'aguardando...');
+ $('#names').textContent=cpu?'🔥 Você × 💧 Computador 🤖':solo?'🔥 Fogo (W A D) × 💧 Água (setas) — modo treino':'🔥 '+(window.CKR_ROOM?.host_nick||'Fogo')+'  ×  💧 '+(window.CKR_ROOM?.guest_nick||'aguardando...');
 }
 
 // ---------- Controles e laço ----------
@@ -363,6 +421,7 @@ addEventListener('keyup',e=>{k[e.code]=false});
 addEventListener('blur',()=>{for(const x in k)k[x]=false;for(const x in touch)touch[x]=false});
 document.querySelectorAll('[data-k]').forEach(b=>{
  const key=b.dataset.k;
+ b.oncontextmenu=e=>e.preventDefault();
  b.onpointerdown=e=>{touch[key]=true;b.setPointerCapture(e.pointerId);e.preventDefault()};
  b.onpointerup=b.onpointercancel=()=>{touch[key]=false};
 });
@@ -373,12 +432,18 @@ $('#golvl').onclick=()=>{
  sendRst(n-1,'Fase '+n);
 };
 $('#restart').onclick=()=>{if(!active())return;sendRst(won?0:level,won?'Novo jogo!':'Fase reiniciada')};
-$('#solo').onclick=()=>{
- solo=true;host=true;announced=true;loadLevel(savedLvl());
- $('#roommsg').textContent='Modo treino: Fogo usa W A D e Água usa as setas. Continuando da fase '+(level+1)+' (use "Ir para a fase" para mudar).';updateHud();
-};
-setupRoomUI('fogoagua',{initialState:()=>({started:true,level:0}),onReady:(room,isHost)=>{solo=false;host=isHost;announced=false;loadLevel(0);updateHud()}});
+function startLocal(vsCpu){
+ solo=true;host=true;cpu=vsCpu;ctrl=0;announced=true;loadLevel(savedLvl());
+ $('#swap').hidden=vsCpu;$('#swap').textContent='⇄ Botões controlam: 🔥 Fogo';
+ $('#roommsg').textContent=(vsCpu?'Você é o Fogo 🔥 e o computador é a Água 💧. Para passar um portão, um segura o botão do chão para o outro.':'Treino: Fogo usa W A D e Água usa as setas. No celular, use "⇄" para trocar de personagem.')+' Fase '+(level+1)+'.';
+ updateHud();
+}
+$('#cpu').onclick=()=>startLocal(true);
+$('#solo').onclick=()=>startLocal(false);
+$('#swap').onclick=()=>{ctrl=1-ctrl;$('#swap').textContent='⇄ Botões controlam: '+(ctrl?'💧 Água':'🔥 Fogo')};
+setupRoomUI('fogoagua',{initialState:()=>({started:true,level:0}),onReady:(room,isHost)=>{solo=false;cpu=false;$('#swap').hidden=true;host=isHost;announced=false;loadLevel(0);updateHud()}});
 window.CKR_ROOM_UPDATED=r=>{
+ if(solo)return;
  if(r.guest_id){
   $('#roommsg').textContent='Parceiro conectado. Boa partida!';
   if(host&&!announced&&!solo){announced=true;sendRst(savedLvl(),'Partida iniciada na fase '+(savedLvl()+1)+'!')}
