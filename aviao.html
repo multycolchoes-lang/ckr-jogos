@@ -15,7 +15,7 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 #msg{position:absolute;left:8px;right:8px;top:104px;background:#0a1a3acc;border-left:4px solid #ffb400;border-radius:8px;padding:8px 10px;font-size:12px;display:none}
 #warn{position:absolute;left:0;right:0;top:30%;text-align:center;font-size:34px;font-weight:900;font-style:italic;color:#ff4a2a;text-shadow:0 0 8px #000;display:none}
 #mk{position:absolute;left:0;top:0;font-size:12px;font-weight:800;color:#ffd23f;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
-#cross{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;opacity:.85;pointer-events:none;text-shadow:0 0 4px #000}
+#cross{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;opacity:.85;pointer-events:none;text-shadow:0 0 4px #000}\n#lock{position:absolute;display:none;left:50%;top:40%;width:58px;height:58px;transform:translate(-50%,-50%);border:2px solid #ff3939;border-radius:8px;box-shadow:0 0 10px #ff2525;pointer-events:none;color:#ff5555;font-size:10px;font-weight:900;text-align:center;text-shadow:0 1px 3px #000}\n#lock:before{content:'';position:absolute;left:50%;top:-8px;height:12px;border-left:2px solid #ff3939}\n#lock span{position:absolute;top:60px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#140000aa;padding:2px 5px;border-radius:4px}
 #joyb{position:absolute;width:96px;height:96px;margin:-48px 0 0 -48px;border:3px solid #fff8;border-radius:50%;display:none;pointer-events:none}
 #joyk{position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;background:#ffb400aa;border-radius:50%;display:none;pointer-events:none}
 #btns{position:absolute;right:8px;bottom:10px;display:grid;grid-template-columns:repeat(2,70px);gap:6px}
@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 </style></head><body><div id="wrap">
 <div id="top"><a class="p" href="index.html">←</a><div class="p" id="spd">0 KM/H</div><div class="p" id="alt">0 m</div><span class="sp"></span><button class="p" id="pause">⏸</button></div>
 <div id="bars"><div class="bar" id="hp"><i></i></div><div class="bar" id="bo"><i></i></div></div>
-<div id="mis" class="p"></div><div id="air" class="p" style="position:absolute;right:8px;top:76px;font-size:11px">INIMIGOS: 0 · NÍVEL 1</div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div>
+<div id="mis" class="p"></div><div id="air" class="p" style="position:absolute;right:8px;top:76px;font-size:11px">INIMIGOS: 0 · NÍVEL 1</div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div><div id="lock"><span>ALVO</span></div>
 <div id="joyb"></div><div id="joyk"></div>
 <div id="btns"><button id="bm">🚀 MÍSSIL<small id="nm">4</small></button><button id="bb">💣 BOMBA<small id="nb">2</small></button><button id="bg">🔫<br>METRALHA</button><button id="bt">🔥<br>TURBO</button></div>
 <div id="end"><div id="et"></div><button onclick="location.reload()">Jogar de novo</button></div></div>
@@ -153,7 +153,7 @@ const bul=[],mis=[],bmb=[],bgeo=new T.BoxGeometry(.5,.5,9),bmat=bas(0xffe066);
 function fwd(){const cp=Math.cos(P.pitch);return new T.Vector3(-Math.sin(P.yaw)*cp,Math.sin(P.pitch),-Math.cos(P.yaw)*cp)}
 function pickT(f,maxA,maxD,mset){let best=null,bs=1e9;for(const t of TG){if(!t.alive||(mset&&t.mis!==mset&&t.type==='bld'&&!t.mis))continue;const dx=t.m.position.x-P.x,dy=t.m.position.y-P.y,dz=t.m.position.z-P.z,d=Math.hypot(dx,dy,dz);if(d>maxD||d<10)continue;
   const ang=Math.acos((dx*f.x+dy*f.y+dz*f.z)/d);if(ang<maxA&&ang*1000+d*.2<bs){bs=ang*1000+d*.2;best=t}}return best}
-function shoot(){if(P.fireT>0||!P.alive||P.ground)return;P.fireT=.08;const f=fwd(),t=pickT(f,.3,1800),d=f.clone();
+function shoot(){if(P.fireT>0||!P.alive||P.ground)return;P.fireT=.08;const f=fwd(),t=pickT(f,.62,3000,0)||pickT(f,.3,1800),d=f.clone();
   if(t){d.set(t.m.position.x-P.x,t.m.position.y-P.y,t.m.position.z-P.z).normalize()}
   const m=new T.Mesh(bgeo,bmat);m.position.set(P.x,P.y-1,P.z).addScaledVector(f,10);m.lookAt(m.position.clone().add(d));scene.add(m);bul.push({m,d:d.clone().multiplyScalar(900),l:2});AU.gun()}
 function missile(){if(P.miss<=0||!P.alive||P.ground)return;P.miss--;$('#nm').textContent=P.miss;const f=fwd(),t=pickT(f,.6,3500),m=new T.Mesh(new T.CylinderGeometry(.35,.35,4,6),mat(0xeeeeee));
@@ -264,6 +264,28 @@ function frame(now){
   const mk=$('#mk');if(tg&&P.alive){const v=new T.Vector3(tg.x,tg.y,tg.z),d=Math.round(v.distanceTo(new T.Vector3(P.x,P.y,P.z)));v.project(cam);const w=wrap.clientWidth,h=wrap.clientHeight;let x=v.x,y=v.y,off=v.z>1;if(off){x=-x;y=-y}
     x=Math.max(-.9,Math.min(.9,x));y=Math.max(-.8,Math.min(.8,y));if(off||Math.abs(v.x)>.9||Math.abs(v.y)>.8){}
     mk.style.display='block';mk.style.left=((x+1)/2*w-24)+'px';mk.style.top=((1-y)/2*h-8)+'px';mk.textContent=(off?'⤴ ':'◇ ')+(d>1000?(d/1000).toFixed(1)+' km':d+' m')}else mk.style.display='none';
+  // Mira inteligente: detecta o caça inimigo mais próximo dentro do campo de visão.
+  let enemyLock=null,bestLock=1e9;
+  if(P.alive&&!P.ground){
+    for(const t of TG){if(!t.alive||t.type!=='fighter')continue;
+      const dx=t.m.position.x-P.x,dy=t.m.position.y-P.y,dz=t.m.position.z-P.z;
+      const d=Math.hypot(dx,dy,dz);if(d>3200||d<12)continue;
+      const dot=(dx*f.x+dy*f.y+dz*f.z)/d;
+      if(dot<.72)continue;
+      const score=(1-dot)*1800+d*.12;
+      if(score<bestLock){bestLock=score;enemyLock={t,d}}
+    }
+  }
+  const lock=$('#lock');
+  if(enemyLock){
+    const v=enemyLock.t.m.position.clone();v.y+=3;v.project(cam);
+    const w=wrap.clientWidth,h=wrap.clientHeight;
+    if(v.z<1&&Math.abs(v.x)<1.12&&Math.abs(v.y)<1.05){
+      lock.style.display='block';
+      lock.style.left=((v.x+1)/2*w)+'px';lock.style.top=((1-v.y)/2*h)+'px';
+      lock.querySelector('span').textContent='INIMIGO · '+Math.round(enemyLock.d)+' m';
+    }else lock.style.display='none';
+  }else lock.style.display='none';
   if(msgT>0){msgT-=dt;if(msgT<=0)$('#msg').style.display='none'}
   R.render(scene,cam)}
 requestAnimationFrame(frame);
