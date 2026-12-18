@@ -16,6 +16,8 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 #warn{position:absolute;left:0;right:0;top:30%;text-align:center;font-size:34px;font-weight:900;font-style:italic;color:#ff4a2a;text-shadow:0 0 8px #000;display:none}
 #mk{position:absolute;left:0;top:0;font-size:12px;font-weight:800;color:#ffd23f;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
 #cross{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;opacity:.85;pointer-events:none;text-shadow:0 0 4px #000}
+#rearWarning{position:absolute;left:50%;top:17%;transform:translateX(-50%);display:none;padding:10px 16px;border:2px solid #ff2424;border-radius:12px;background:#520000dd;color:#fff;font-size:18px;font-weight:900;text-align:center;text-shadow:0 0 7px #f00;z-index:8;pointer-events:none;box-shadow:0 0 18px #f00;animation:rearPulse .45s infinite alternate}
+@keyframes rearPulse{from{opacity:.55;filter:brightness(.8)}to{opacity:1;filter:brightness(1.5)}}
 #lock{position:absolute;display:none;left:50%;top:40%;width:58px;height:58px;transform:translate(-50%,-50%);border:2px solid #ff3939;border-radius:8px;box-shadow:0 0 10px #ff2525;pointer-events:none;color:#ff5555;font-size:10px;font-weight:900;text-align:center;text-shadow:0 1px 3px #000}
 #lock:before{content:'';position:absolute;left:50%;top:-8px;height:12px;border-left:2px solid #ff3939}
 #lock span{position:absolute;top:60px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#140000aa;padding:2px 5px;border-radius:4px}
@@ -30,7 +32,7 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 </style></head><body><div id="wrap">
 <div id="top"><a class="p" href="index.html">←</a><div class="p" id="spd">0 KM/H</div><div class="p" id="alt">0 m</div><span class="sp"></span><button class="p" id="pause">⏸</button></div>
 <div id="bars"><div class="bar" id="hp"><i></i></div><div class="bar" id="bo"><i></i></div></div>
-<div id="mis" class="p"></div><div id="air" class="p" style="position:absolute;right:8px;top:76px;font-size:11px">INIMIGOS: 0 · NÍVEL 1</div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div><div id="lock"><span>ALVO</span></div>
+<div id="mis" class="p"></div><div id="air" class="p" style="position:absolute;right:8px;top:76px;font-size:11px">INIMIGOS: 0 · NÍVEL 1</div><div id="msg"></div><div id="warn">PUXE PARA CIMA</div><div id="mk"></div><div id="cross">⌖</div><div id="lock"><span>ALVO</span></div><div id="rearWarning">⚠ INIMIGO ATRÁS! ⚠</div>
 <div id="joyb"></div><div id="joyk"></div>
 <div id="btns"><button id="bm">🚀 MÍSSIL<small id="nm">4</small></button><button id="bb">💣 BOMBA<small id="nb">2</small></button><button id="bg">🔫<br>METRALHA</button><button id="bt">🔥<br>TURBO</button></div>
 <div id="end"><div id="et"></div><button onclick="location.reload()">Jogar de novo</button></div></div>
@@ -180,7 +182,7 @@ $('#pause').onclick=()=>{paused=!paused;$('#pause').textContent=paused?'▶':'�
 addEventListener('keydown',e=>{AU.init();const k=e.key.toLowerCase();K[k]=1;if(k==='m')missile();if(k==='b')bomb();if(k===' '||e.key.startsWith('Arrow'))e.preventDefault()});addEventListener('keyup',e=>{K[e.key.toLowerCase()]=0});
 
 // ---------- laço ----------
-let last=performance.now(),tt=0,wf=0;const wv=new T.Vector3();
+let last=performance.now(),tt=0,wf=0,rearAlarmT=0;const wv=new T.Vector3();
 function crash(){if(!P.alive)return;P.alive=false;P.dead=2.6;PL.visible=false;for(const s of enemyShots)s.l=0;boom(P.x,P.y,P.z,2.2);WR.push({x:P.x,y:Math.max(P.y,H(P.x,P.z)),z:P.z,l:8})}
 function respawn(){Object.assign(P,{x:ck.x,y:ck.y,z:ck.z,yaw:ck.yaw,pitch:0,roll:0,ground:ck.g,spd:ck.g?0:164,hp:100,alive:true,dead:0});PL.visible=true;say('🎖️ General Boomer: Você caiu! Tente de novo, novato.')}
 function frame(now){
@@ -267,28 +269,59 @@ function frame(now){
   const mk=$('#mk');if(tg&&P.alive){const v=new T.Vector3(tg.x,tg.y,tg.z),d=Math.round(v.distanceTo(new T.Vector3(P.x,P.y,P.z)));v.project(cam);const w=wrap.clientWidth,h=wrap.clientHeight;let x=v.x,y=v.y,off=v.z>1;if(off){x=-x;y=-y}
     x=Math.max(-.9,Math.min(.9,x));y=Math.max(-.8,Math.min(.8,y));if(off||Math.abs(v.x)>.9||Math.abs(v.y)>.8){}
     mk.style.display='block';mk.style.left=((x+1)/2*w-24)+'px';mk.style.top=((1-y)/2*h-8)+'px';mk.textContent=(off?'⤴ ':'◇ ')+(d>1000?(d/1000).toFixed(1)+' km':d+' m')}else mk.style.display='none';
-  // Mira inteligente: seleciona o caça inimigo visível mais próximo do centro da tela.
-  let enemyLock=null,bestLock=1e9;
-  const w=wrap.clientWidth,h=wrap.clientHeight;
+  // Mira de acompanhamento: escolhe o caça mais próximo e acompanha sua posição
+  // mesmo quando ele sai da tela, apontando para a borda na direção do alvo.
+  let enemyLock=null,bestLock=Infinity;
+  const sw=wrap.clientWidth,sh=wrap.clientHeight;
+  const forward=fwd();
   if(P.alive&&!P.ground){
     for(const t of TG){
-      if(!t.alive||t.type!=='fighter'||!t.m.visible)continue;
-      const v=t.m.position.clone();v.y+=3;v.project(cam);
-      // NDC: só considera inimigos à frente da câmera e dentro da tela.
-      if(v.z<=-1||v.z>=1||Math.abs(v.x)>0.98||Math.abs(v.y)>0.92)continue;
-      const dx=v.x,dy=v.y;
-      const screenScore=(dx*dx+dy*dy)*1800;
-      const worldDist=dist3(t.m.position.x,t.m.position.y,t.m.position.z,P.x,P.y,P.z);
-      const score=screenScore+worldDist*.015;
-      if(score<bestLock){bestLock=score;enemyLock={t,d:worldDist,x:(v.x+1)*.5*w,y:(1-v.y)*.5*h};}
+      if(!t.alive||t.type!=='fighter')continue;
+      const dx=t.m.position.x-P.x,dy=t.m.position.y-P.y,dz=t.m.position.z-P.z;
+      const d=Math.hypot(dx,dy,dz);
+      if(d>3600||d<12)continue;
+      // Prioriza alvos próximos; a mira não depende de o avião estar dentro da tela.
+      const dot=(dx*forward.x+dy*forward.y+dz*forward.z)/d;
+      const score=d+(dot<-.15?260:0);
+      if(score<bestLock){bestLock=score;enemyLock={t,d,behind:dot<-.15,world:new T.Vector3(t.m.position.x,t.m.position.y+3,t.m.position.z)}}
     }
   }
   const lock=$('#lock');
   if(enemyLock){
+    const v=enemyLock.world.clone().project(cam);
+    let nx=v.x,ny=v.y;
+    // Se estiver atrás da câmera, inverte a direção para manter o indicador na borda correta.
+    if(v.z>1){nx=-nx;ny=-ny}
+    const marginX=.09,marginY=.11;
+    const scale=Math.min((.5-marginX)/Math.max(.001,Math.abs(nx)),(.5-marginY)/Math.max(.001,Math.abs(ny)),1);
+    nx*=scale;ny*=scale;
     lock.style.display='block';
-    lock.style.left=enemyLock.x+'px';lock.style.top=enemyLock.y+'px';
-    lock.querySelector('span').textContent='INIMIGO · '+Math.round(enemyLock.d)+' m';
+    lock.style.left=((nx+1)*.5*sw)+'px';
+    lock.style.top=((1-ny)*.5*sh)+'px';
+    lock.querySelector('span').textContent=(enemyLock.behind?'ALVO ATRÁS · ':'INIMIGO · ')+Math.round(enemyLock.d)+' m';
+    lock.style.borderColor=enemyLock.behind?'#ff8a00':'#ff3939';
+    lock.style.boxShadow=enemyLock.behind?'0 0 12px #ff8a00':'0 0 10px #ff2525';
   }else lock.style.display='none';
+
+  // Alerta antecipado: caça atrás e se aproximando, antes de entrar no alcance de tiro.
+  let rearThreat=null,rearDist=Infinity;
+  if(P.alive&&!P.ground){
+    for(const t of TG){
+      if(!t.alive||t.type!=='fighter')continue;
+      const dx=t.m.position.x-P.x,dy=t.m.position.y-P.y,dz=t.m.position.z-P.z;
+      const d=Math.hypot(dx,dy,dz);
+      const dot=(dx*forward.x+dy*forward.y+dz*forward.z)/Math.max(1,d);
+      if(dot<-.18&&d<950&&d<rearDist){rearThreat=t;rearDist=d}
+    }
+  }
+  const rear=$('#rearWarning');
+  if(rearThreat){
+    rear.style.display='block';
+    rear.textContent='⚠ INIMIGO ATRÁS! '+Math.round(rearDist)+' m ⚠';
+    rearAlarmT-=dt;
+    if(rearAlarmT<=0){AU.alert();rearAlarmT=.72}
+  }else{rear.style.display='none';rearAlarmT=0}
+
   if(msgT>0){msgT-=dt;if(msgT<=0)$('#msg').style.display='none'}
   R.render(scene,cam)}
 requestAnimationFrame(frame);
