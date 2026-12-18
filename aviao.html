@@ -15,7 +15,10 @@ html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,H
 #msg{position:absolute;left:8px;right:8px;top:104px;background:#0a1a3acc;border-left:4px solid #ffb400;border-radius:8px;padding:8px 10px;font-size:12px;display:none}
 #warn{position:absolute;left:0;right:0;top:30%;text-align:center;font-size:34px;font-weight:900;font-style:italic;color:#ff4a2a;text-shadow:0 0 8px #000;display:none}
 #mk{position:absolute;left:0;top:0;font-size:12px;font-weight:800;color:#ffd23f;text-shadow:0 0 4px #000;display:none;white-space:nowrap}
-#cross{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;opacity:.85;pointer-events:none;text-shadow:0 0 4px #000}\n#lock{position:absolute;display:none;left:50%;top:40%;width:58px;height:58px;transform:translate(-50%,-50%);border:2px solid #ff3939;border-radius:8px;box-shadow:0 0 10px #ff2525;pointer-events:none;color:#ff5555;font-size:10px;font-weight:900;text-align:center;text-shadow:0 1px 3px #000}\n#lock:before{content:'';position:absolute;left:50%;top:-8px;height:12px;border-left:2px solid #ff3939}\n#lock span{position:absolute;top:60px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#140000aa;padding:2px 5px;border-radius:4px}
+#cross{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;opacity:.85;pointer-events:none;text-shadow:0 0 4px #000}
+#lock{position:absolute;display:none;left:50%;top:40%;width:58px;height:58px;transform:translate(-50%,-50%);border:2px solid #ff3939;border-radius:8px;box-shadow:0 0 10px #ff2525;pointer-events:none;color:#ff5555;font-size:10px;font-weight:900;text-align:center;text-shadow:0 1px 3px #000}
+#lock:before{content:'';position:absolute;left:50%;top:-8px;height:12px;border-left:2px solid #ff3939}
+#lock span{position:absolute;top:60px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#140000aa;padding:2px 5px;border-radius:4px}
 #joyb{position:absolute;width:96px;height:96px;margin:-48px 0 0 -48px;border:3px solid #fff8;border-radius:50%;display:none;pointer-events:none}
 #joyk{position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;background:#ffb400aa;border-radius:50%;display:none;pointer-events:none}
 #btns{position:absolute;right:8px;bottom:10px;display:grid;grid-template-columns:repeat(2,70px);gap:6px}
@@ -258,33 +261,33 @@ function frame(now){
   // câmera
   const f=fwd(),want=new T.Vector3(P.x-f.x*32,P.y-f.y*32+9,P.z-f.z*32);cam.position.lerp(want,1-Math.exp(-dt*7));cam.position.y=Math.max(cam.position.y,H(cam.position.x,cam.position.z)+4,3);
   if(shake>0){shake=Math.max(0,shake-dt*1.6);cam.position.x+=rnd(-1,1)*shake*3;cam.position.y+=rnd(-1,1)*shake*3}
-  cam.lookAt(P.x+f.x*90,P.y+f.y*90,P.z+f.z*90);
+  cam.lookAt(P.x+f.x*90,P.y+f.y*90,P.z+f.z*90);cam.updateMatrixWorld(true);
   // marcador do objetivo
   let tg=null;if(mi===1)tg=RG[rgi]&&{x:RG[rgi].x,y:RG[rgi].y,z:RG[rgi].z};else if(mi>1){let bd=1e9;for(const t of TG)if(t.alive&&t.mis===mi){const d=dist3(t.m.position.x,t.m.position.y,t.m.position.z,P.x,P.y,P.z);if(d<bd){bd=d;tg={x:t.m.position.x,y:t.m.position.y+t.oy+(t.h?t.h/2+14:6),z:t.m.position.z}}}}
   const mk=$('#mk');if(tg&&P.alive){const v=new T.Vector3(tg.x,tg.y,tg.z),d=Math.round(v.distanceTo(new T.Vector3(P.x,P.y,P.z)));v.project(cam);const w=wrap.clientWidth,h=wrap.clientHeight;let x=v.x,y=v.y,off=v.z>1;if(off){x=-x;y=-y}
     x=Math.max(-.9,Math.min(.9,x));y=Math.max(-.8,Math.min(.8,y));if(off||Math.abs(v.x)>.9||Math.abs(v.y)>.8){}
     mk.style.display='block';mk.style.left=((x+1)/2*w-24)+'px';mk.style.top=((1-y)/2*h-8)+'px';mk.textContent=(off?'⤴ ':'◇ ')+(d>1000?(d/1000).toFixed(1)+' km':d+' m')}else mk.style.display='none';
-  // Mira inteligente: detecta o caça inimigo mais próximo dentro do campo de visão.
+  // Mira inteligente: seleciona o caça inimigo visível mais próximo do centro da tela.
   let enemyLock=null,bestLock=1e9;
+  const w=wrap.clientWidth,h=wrap.clientHeight;
   if(P.alive&&!P.ground){
-    for(const t of TG){if(!t.alive||t.type!=='fighter')continue;
-      const dx=t.m.position.x-P.x,dy=t.m.position.y-P.y,dz=t.m.position.z-P.z;
-      const d=Math.hypot(dx,dy,dz);if(d>3200||d<12)continue;
-      const dot=(dx*f.x+dy*f.y+dz*f.z)/d;
-      if(dot<.72)continue;
-      const score=(1-dot)*1800+d*.12;
-      if(score<bestLock){bestLock=score;enemyLock={t,d}}
+    for(const t of TG){
+      if(!t.alive||t.type!=='fighter'||!t.m.visible)continue;
+      const v=t.m.position.clone();v.y+=3;v.project(cam);
+      // NDC: só considera inimigos à frente da câmera e dentro da tela.
+      if(v.z<=-1||v.z>=1||Math.abs(v.x)>0.98||Math.abs(v.y)>0.92)continue;
+      const dx=v.x,dy=v.y;
+      const screenScore=(dx*dx+dy*dy)*1800;
+      const worldDist=dist3(t.m.position.x,t.m.position.y,t.m.position.z,P.x,P.y,P.z);
+      const score=screenScore+worldDist*.015;
+      if(score<bestLock){bestLock=score;enemyLock={t,d:worldDist,x:(v.x+1)*.5*w,y:(1-v.y)*.5*h};}
     }
   }
   const lock=$('#lock');
   if(enemyLock){
-    const v=enemyLock.t.m.position.clone();v.y+=3;v.project(cam);
-    const w=wrap.clientWidth,h=wrap.clientHeight;
-    if(v.z<1&&Math.abs(v.x)<1.12&&Math.abs(v.y)<1.05){
-      lock.style.display='block';
-      lock.style.left=((v.x+1)/2*w)+'px';lock.style.top=((1-v.y)/2*h)+'px';
-      lock.querySelector('span').textContent='INIMIGO · '+Math.round(enemyLock.d)+' m';
-    }else lock.style.display='none';
+    lock.style.display='block';
+    lock.style.left=enemyLock.x+'px';lock.style.top=enemyLock.y+'px';
+    lock.querySelector('span').textContent='INIMIGO · '+Math.round(enemyLock.d)+' m';
   }else lock.style.display='none';
   if(msgT>0){msgT-=dt;if(msgT<=0)$('#msg').style.display='none'}
   R.render(scene,cam)}
