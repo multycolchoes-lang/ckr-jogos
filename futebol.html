@@ -1,22 +1,24 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Futebol 1x1</title><link rel="stylesheet" href="style.css"></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">⚽ CKR FUTEBOL 1x1</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
-<button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
+<button id="find" class="primary">Encontrar adversário</button><button id="solo">Jogar contra robô 🤖</button><button id="create">Criar sala privada</button>
 <input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala.</div>
 <div class="layout"><section class="playarea panel"><div id="score" class="score">0 × 0</div><canvas id="field" class="gamecanvas" width="800" height="500"></canvas><div class="msg" id="turn">Aguardando partida...</div><p class="small">Use WASD ou as setas para mover. No celular, use os botões direcionais. O jogador da esquerda é o anfitrião.</p><div class="actions"><button data-key="up">▲</button><button data-key="left">◀</button><button data-key="down">▼</button><button data-key="right">▶</button></div></section>
 <aside class="side"><div class="panel"><b>Chat da partida</b><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script>
-const cv=document.querySelector('#field'),c=cv.getContext('2d');let s=null,host=false,keys={},lastSend=0,remote=null,loop=null;
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script>
+const cv=document.querySelector('#field'),c=cv.getContext('2d');let s=null,host=false,solo=false,keys={},lastSend=0,remote=null,loop=null,botTick=0;
 function initial(){return {started:true,p:[{x:130,y:250},{x:670,y:250}],ball:{x:400,y:250,vx:0,vy:0},score:[0,0],time:90,ended:false};}
 function render(){c.clearRect(0,0,800,500);c.fillStyle='#16834c';c.fillRect(0,0,800,500);c.strokeStyle='#e9fff0';c.lineWidth=4;c.strokeRect(15,15,770,470);c.beginPath();c.moveTo(400,15);c.lineTo(400,485);c.stroke();c.beginPath();c.arc(400,250,65,0,7);c.stroke();c.strokeRect(15,170,90,160);c.strokeRect(695,170,90,160);
 [[s.p[0],'#ffd34d'],[s.p[1],'#56b6ff']].forEach(([p,col])=>{c.beginPath();c.arc(p.x,p.y,22,0,7);c.fillStyle=col;c.fill();c.strokeStyle='#142';c.stroke()});c.beginPath();c.arc(s.ball.x,s.ball.y,12,0,7);c.fillStyle='#fff';c.fill();c.strokeStyle='#222';c.stroke();
 document.querySelector('#score').textContent=s.score[0]+' × '+s.score[1];document.querySelector('#turn').textContent=s.ended?'Fim de jogo!':`Tempo restante: ${Math.ceil(s.time)}s`;}
-function tick(){if(!s||s.ended)return;let p=s.p[host?0:1],speed=3.4;if(keys.up)p.y-=speed;if(keys.down)p.y+=speed;if(keys.left)p.x-=speed;if(keys.right)p.x+=speed;p.x=Math.max(35,Math.min(765,p.x));p.y=Math.max(35,Math.min(465,p.y));
+function tick(){if(!s||s.ended)return;
+if(solo){const bot=s.p[1],b=s.ball;botTick++;const dx=b.x-bot.x,dy=b.y-bot.y;if(botTick%3===0){bot.x+=Math.sign(dx)*2.25;bot.y+=Math.sign(dy)*2.25;}bot.x=Math.max(35,Math.min(765,bot.x));bot.y=Math.max(35,Math.min(465,bot.y));}
+let p=s.p[solo?0:(host?0:1)],speed=3.4;if(keys.up)p.y-=speed;if(keys.down)p.y+=speed;if(keys.left)p.x-=speed;if(keys.right)p.x+=speed;p.x=Math.max(35,Math.min(765,p.x));p.y=Math.max(35,Math.min(465,p.y));
 let b=s.ball;b.x+=b.vx;b.y+=b.vy;b.vx*=.985;b.vy*=.985;if(b.y<28||b.y>472)b.vy*=-.9;
-for(let i=0;i<2;i++){let q=s.p[i],dx=b.x-q.x,dy=b.y-q.y,d=Math.hypot(dx,dy);if(d<34&&d>0){b.vx=dx/d*5.5;b.vy=dy/d*5.5}}
-if(b.x<28){s.score[1]++;resetBall()}if(b.x>772){s.score[0]++;resetBall()}
+for(let i=0;i<2;i++){let q=s.p[i],dx=b.x-q.x,dy=b.y-q.y,d=Math.hypot(dx,dy);if(d<34&&d>0){b.vx=dx/d*5.5;b.vy=dy/d*5.5;if(Date.now()-(window._lastKick||0)>180){CKRSound?.play('kick');window._lastKick=Date.now()}}}
+if(b.x<28){s.score[1]++;CKRSound?.play('goal');resetBall()}if(b.x>772){s.score[0]++;CKRSound?.play('goal');resetBall()}
 if(host){s.time-=1/60;if(s.time<=0)s.ended=true}
-render();if(Date.now()-lastSend>90){lastSend=Date.now();if(host)gameSendState(s);else CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:{guestPosition:{...p}}})}
+render();if(!solo&&Date.now()-lastSend>90){lastSend=Date.now();if(host)gameSendState(s);else CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:{guestPosition:{...p}}})}
 loop=requestAnimationFrame(tick)}
 function resetBall(){s.ball={x:400,y:250,vx:0,vy:0};s.p=[{x:130,y:250},{x:670,y:250}]}
 function keyName(e){let k=e.key.toLowerCase();return ({arrowup:'up',w:'up',arrowdown:'down',s:'down',arrowleft:'left',a:'left',arrowright:'right',d:'right'})[k]}
@@ -27,6 +29,7 @@ if(host&&st.guestPosition){s.p[1]=st.guestPosition;return}
 if(!host&&st.p){let local=s.p[1];s=st;s.p[1]=local;render()}
 };
 
+document.querySelector('#solo').onclick=()=>{solo=true;host=true;s=initial();botTick=0;keys={};document.querySelector('#roommsg').textContent='Modo treino: você controla o jogador amarelo contra o robô azul. Use WASD ou as setas.';render();cancelAnimationFrame(loop);loop=requestAnimationFrame(tick)};
 setupRoomUI('futebol',{initialState:()=>initial(),onReady:(room,isHost)=>{host=isHost;s=room.state;render();cancelAnimationFrame(loop);loop=requestAnimationFrame(tick)}});
 window.CKR_ROOM_UPDATED=(room)=>{if(room.guest_id)document.querySelector('#roommsg').textContent='Adversário conectado. Joguem!'};
 gameChat();
