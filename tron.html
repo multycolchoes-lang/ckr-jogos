@@ -24,7 +24,7 @@
 <div class="pad"><span class="empty"></span><button data-dir="up">▲</button><span class="empty"></span><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div></div>
 <div class="panel"><b>Como vencer</b><p class="hintline">Cada moto deixa uma trilha luminosa. Se bater na parede, no próprio rastro ou no rastro do adversário, perde a rodada. A partida termina quando alguém alcançar 5 pontos.</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script>
 <script>
 (()=>{
 const canvas=document.querySelector('#arena'),ctx=canvas.getContext('2d');
@@ -80,7 +80,7 @@ function startRound(){
   if(!host||!room?.guest_id)return;
   const reset=state?.phase==='matchover';
   state=freshRound(reset?[0,0]:(state?.scores||[0,0]),reset?1:(state?.round||1));
-  state.phase='playing';paused=false;lastTick=performance.now();
+  state.phase='playing';paused=false;lastTick=performance.now();CKRSound?.play('level');
   hud();publish();startLoop();
 }
 function startLoop(){
@@ -111,13 +111,13 @@ function step(){
   targets.forEach((t,i)=>{if(occupied(t.x,t.y))dead[i]=true});
   if(targets[0].x===targets[1].x&&targets[0].y===targets[1].y)dead[0]=dead[1]=true;
   if(dead[0]||dead[1]){
-    state.phase='finished';
+    CKRSound?.play('crash');state.phase='finished';
     state.winner=dead[0]&&dead[1]?null:(dead[0]?1:0);
     if(state.winner!==null)state.scores[state.winner]++;
     if(state.scores.some(s=>s>=WIN))state.phase='matchover';
     hud();publish();return;
   }
-  next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});
+  next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});if(state.tick%5===0)CKRSound?.play('motor');
   state.players=next;state.tick++;
   draw();
   if(!solo){
