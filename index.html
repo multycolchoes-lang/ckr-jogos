@@ -1,23 +1,158 @@
+
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CKR Jogos"><title>CKR Jogos Online</title><meta name="theme-color" content="#101a35"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css"></head>
-<body><main class="shell">
-<header><div class="brand">CKR <span>JOGOS ONLINE</span></div><div id="status" class="status">Conectando...</div></header>
-<section class="hero"><h1>Escolha seu jogo</h1><p>Desafie amigos ou encontre um adversário online.</p></section>
-<section class="login panel">
-<h2>Sua conta CKR</h2><div class="fields"><input id="nick" placeholder="Apelido (para cadastro)" maxlength="16"><input id="email" type="email" placeholder="E-mail"><input id="password" type="password" placeholder="Senha (mínimo 8 caracteres)"></div>
-<div class="actions"><button id="register" class="primary">Criar conta</button><button id="login">Entrar</button><button id="logout" class="secondary" hidden>Sair</button></div><p id="authmsg" class="hint">Use a mesma conta Supabase do CKR Xadrez, se desejar.</p>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CKR Jogos">
+
+<title>CKR Jogos Online</title>
+
+<meta name="theme-color" content="#101a35">
+
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<main class="shell">
+
+<header>
+  <div class="brand">
+    CKR <span>JOGOS ONLINE</span>
+  </div>
+  <div id="status" class="status">Conectando...</div>
+</header>
+
+<section class="hero">
+  <h1>Escolha seu jogo</h1>
+  <p>Desafie amigos ou encontre um adversário online.</p>
 </section>
+
+<!-- CONTA CKR -->
+<section class="login panel">
+
+  <h2>Sua conta CKR</h2>
+
+  <div class="fields">
+    <input id="nick" placeholder="Apelido (para cadastro)" maxlength="16">
+
+    <input id="email" type="email" placeholder="E-mail">
+
+    <input id="password" type="password" placeholder="Senha (mínimo 8 caracteres)">
+  </div>
+
+  <div class="actions">
+    <button id="register" class="primary">Criar conta</button>
+    <button id="login">Entrar</button>
+    <button id="logout" class="secondary" hidden>Sair</button>
+  </div>
+
+  <p id="authmsg" class="hint">
+    Use a mesma conta Supabase do CKR Xadrez, se desejar.
+  </p>
+
+</section>
+
+<!-- JOGOS -->
 <section class="games">
-<a class="game panel" href="sinuca.html"><div class="emoji">🎱</div><h2>CKR Sinuca</h2><p>Sinuca 1 contra 1. Mire, ajuste a força e encaçape as bolas.</p><b>Jogar sinuca →</b></a>
-<a class="game panel" href="futebol.html"><div class="emoji">⚽</div><h2>CKR Futebol 1x1</h2><p>Partida rápida de futebol com controles por teclado ou toque.</p><b>Jogar futebol →</b></a>
-<a class="game panel" href="domino.html"><div class="emoji">🁣</div><h2>CKR Dominó</h2><p>Dominó tradicional para dois jogadores online.</p><b>Jogar dominó →</b></a>
-<a class="game panel" href="tron.html"><div class="emoji">⚡</div><h2>CKR TRON Online</h2><p>Duelos de motos de luz: desvie dos rastros e sobreviva na arena.</p><b>Jogar TRON →</b></a>
-<a class="game panel" href="fogoagua.html"><div class="emoji">🔥💧</div><h2>CKR Fogo & Água</h2><p>Cooperativo para dois: guiem o Fogo e a Água até as portas, juntos.</p><b>Jogar Fogo & Água →</b></a>
-<a class="game panel" href="corrida.html"><div class="emoji">🏎️</div><h2>CKR Corrida</h2><p>Corra contra 5 pilotos, ganhe dinheiro, melhore e troque de carro na garagem.</p><b>Jogar corrida →</b></a>
-<a class="game panel" href="cidade.html"><div class="emoji">🏙️</div><h2>CKR Cidade</h2><p>Explore duas cidades ligadas por ponte: dirija, compre casas, faça missões e ganhe dinheiro.</p><b>Jogar cidade →</b></a>
-<a class="game panel" href="https://multycolchoes-lang.github.io/Ckr_Xadrez/"><div class="emoji">♟️</div><h2>CKR Xadrez</h2><p>Xadrez online com ranking. Use a mesma conta CKR.</p><b>Jogar xadrez →</b></a>
-</section><footer>CKR Jogos Online • partidas entre duas pessoas</footer></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="pwa.js" defer></script><script>
+
+  <!-- SINUCA -->
+  <a class="game panel" href="sinuca.html">
+    <div class="emoji">🎱</div>
+    <h2>CKR Sinuca</h2>
+    <p>Sinuca 1 contra 1. Mire, ajuste a força e encaçape as bolas.</p>
+    <b>Jogar sinuca →</b>
+  </a>
+
+  <!-- FUTEBOL -->
+  <a class="game panel" href="futebol.html">
+    <div class="emoji">⚽</div>
+    <h2>CKR Futebol 1x1</h2>
+    <p>Partida rápida de futebol com controles por teclado ou toque.</p>
+    <b>Jogar futebol →</b>
+  </a>
+
+  <!-- DOMINÓ -->
+  <a class="game panel" href="domino.html">
+    <div class="emoji">🁣</div>
+    <h2>CKR Dominó</h2>
+    <p>Dominó tradicional para dois jogadores online.</p>
+    <b>Jogar dominó →</b>
+  </a>
+
+  <!-- TRON -->
+  <a class="game panel" href="tron.html">
+    <div class="emoji">⚡</div>
+    <h2>CKR TRON Online</h2>
+    <p>Duelos de motos de luz: desvie dos rastros e sobreviva na arena.</p>
+    <b>Jogar TRON →</b>
+  </a>
+
+  <!-- FOGO E ÁGUA -->
+  <a class="game panel" href="fogoagua.html">
+    <div class="emoji">🔥💧</div>
+    <h2>CKR Fogo & Água</h2>
+    <p>Cooperativo para dois: guiem o Fogo e a Água até as portas, juntos.</p>
+    <b>Jogar Fogo & Água →</b>
+  </a>
+
+  <!-- CORRIDA -->
+  <a class="game panel" href="corrida.html">
+    <div class="emoji">🏎️</div>
+    <h2>CKR Corrida</h2>
+    <p>Corra contra 5 pilotos, ganhe dinheiro, melhore e troque de carro na garagem.</p>
+    <b>Jogar corrida →</b>
+  </a>
+
+  <!-- AVIÃO DE COMBATE -->
+  <a class="game panel" href="aviao.html">
+    <div class="emoji">✈️</div>
+    <h2>CKR Avião de Combate</h2>
+    <p>Pilote um avião 3D, decole, destrua inimigos, utilize mísseis, bombas e metralhadora. Complete missões e domine os céus!</p>
+    <b>Jogar avião →</b>
+  </a>
+
+  <!-- CIDADE -->
+  <a class="game panel" href="cidade.html">
+    <div class="emoji">🏙️</div>
+    <h2>CKR Cidade</h2>
+    <p>Explore duas cidades ligadas por ponte: dirija, compre casas, faça missões e ganhe dinheiro.</p>
+    <b>Jogar cidade →</b>
+  </a>
+
+  <!-- XADREZ -->
+  <a class="game panel" href="https://multycolchoes-lang.github.io/Ckr_Xadrez/">
+    <div class="emoji">♟️</div>
+    <h2>CKR Xadrez</h2>
+    <p>Xadrez online com ranking. Use a mesma conta CKR.</p>
+    <b>Jogar xadrez →</b>
+  </a>
+
+</section>
+
+<footer>
+  CKR Jogos Online • partidas entre duas pessoas
+</footer>
+
+</main>
+
+<!-- SUPABASE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<!-- SISTEMA CKR -->
+<script src="common.js"></script>
+
+<!-- PWA -->
+<script src="pwa.js" defer></script>
+
+<script>
 CKR.initHome();
-</script></body></html>
+</script>
+
+</body>
+</html>
