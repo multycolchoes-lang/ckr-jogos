@@ -16,7 +16,7 @@
 <div class="fa-tools"><button id="restart">↺ Reiniciar fase</button></div>
 <p class="small">Jogo cooperativo: o anfitrião é o <b>Fogo 🔥</b> e o convidado é a <b>Água 💧</b>. Fogo atravessa lava, Água atravessa água; o <b>verde</b> mata os dois. Cada um deve chegar à sua porta ao mesmo tempo. Botões no chão abrem os portões enquanto alguém estiver em cima. Controles: setas ou W A D. No modo treino: Fogo = W A D, Água = setas.</p></section>
 <aside class="side"><div class="panel"><b>Equipe</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script>
 (()=>{
 const cv=document.querySelector('#cv'),ctx=cv.getContext('2d'),$=s=>document.querySelector(s);
 const TS=32,COLS=30,ROWS=18,PW=22,PH=30,SPD=3,GRAV=.5,JUMP=-10.2,MAXFALL=12,STEP=1000/60;
@@ -129,7 +129,7 @@ function intent(i){
 function updatePlayer(i){
  const p=pl[i],it=intent(i),dir=(it.r?1:0)-(it.l?1:0);
  p.vx=dir*SPD;if(dir)p.face=dir;
- if(it.u&&p.on){p.vy=JUMP;p.on=false}
+ if(it.u&&p.on){p.vy=JUMP;p.on=false;CKRSound?.play('jump')}
  moveX(p,p.vx);
  p.vy=Math.min(p.vy+GRAV,MAXFALL);
  moveY(p,p.vy);
@@ -172,11 +172,11 @@ function step(){
  for(const i of [0,1])pl[i].door=atDoor(i);
  for(const i of locals){
   const p=pl[i],cx=p.x+PW/2,cy=p.y+PH/2;
-  for(const g of gems)if(!g.taken&&g.t===i&&Math.abs(g.x-cx)<20&&Math.abs(g.y-cy)<22)g.taken=true;
-  if(hazard(i)){die(i,' caiu! Tentem de novo.');return}
+  for(const g of gems)if(!g.taken&&g.t===i&&Math.abs(g.x-cx)<20&&Math.abs(g.y-cy)<22){g.taken=true;CKRSound?.play('gem');}
+  if(hazard(i)){CKRSound?.play('death');die(i,' caiu! Tentem de novo.');return}
  }
  if(host||solo){
-  if(pl[0].door&&pl[1].door){if(++doorTimer>25){doorTimer=-9999;sendRst(level+1,level+1>=LEVELS.length?'Parabéns! 🏆':'Fase concluída! 🎉');return}}
+  if(pl[0].door&&pl[1].door){if(++doorTimer>25){doorTimer=-9999;CKRSound?.play('level');sendRst(level+1,level+1>=LEVELS.length?'Parabéns! 🏆':'Fase concluída! 🎉');return}}
   else if(doorTimer>0)doorTimer=0;
  }
  if(++tickN%3===0&&!solo){
