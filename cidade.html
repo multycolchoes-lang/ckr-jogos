@@ -1,0 +1,187 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><meta name="theme-color" content="#101a35"><title>CKR Cidade</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none}
+html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+#wrap{position:relative;margin:0 auto;width:min(100vw,56.25vh);height:min(100vh,177.78vw);top:50%;transform:translateY(-50%)}
+canvas#cv{width:100%;height:100%;display:block}
+.hud{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:6px;align-items:flex-start}
+.pill{background:#000b;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:700;color:#fff;text-decoration:none}
+#mm{position:absolute;right:8px;top:40px;width:120px;height:56px;border:2px solid #fff;border-radius:8px;background:#000}
+#mis{position:absolute;left:8px;top:40px;max-width:200px;font-size:12px}
+#bar{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:6px}
+#bar button{font-size:22px;width:46px;height:46px;border-radius:12px;border:2px solid #fff6;background:#000b;color:#fff}
+#bar button.on{border-color:#ffd23f;background:#3a3300}
+#act{position:absolute;right:10px;bottom:68px;min-width:96px;max-width:150px;padding:12px 8px;border-radius:16px;border:0;background:#2f7bff;color:#fff;font-weight:800;font-size:14px}
+#act[disabled]{background:#444;opacity:.55}
+#mbtn{position:absolute;right:10px;bottom:132px;width:56px;height:56px;border-radius:28px;border:0;background:#f2a900;font-size:24px}
+#toast{position:absolute;left:50%;top:110px;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:12px;font-size:13px;font-weight:700;display:none;text-align:center;max-width:90%}
+#panel,#sel{position:absolute;inset:0;background:#000c;display:none;flex-direction:column;justify-content:center;padding:14px}
+#panel .box,#sel .box{background:#171433;border:1px solid #6a4bd8;border-radius:16px;padding:12px;max-height:85%;overflow:auto}
+#panel h2,#sel h2{margin:0 0 8px;text-align:center}
+.it{display:flex;align-items:center;gap:8px;background:#0c0a22;border-radius:10px;padding:8px;margin-bottom:6px;font-size:13px}
+.it span{flex:1}
+.btn{background:#35c24a;color:#fff;border:0;border-radius:9px;padding:9px 12px;font-weight:700}
+.btn.x{background:#a33}.btn.g{background:#555}
+.chs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.ch{background:#0c0a22;border:2px solid transparent;border-radius:10px;padding:6px;text-align:center;font-size:12px}
+.ch.on{border-color:#ffd23f}
+.ch i{display:block;width:34px;height:34px;border-radius:50%;margin:0 auto 4px}
+#big{position:absolute;inset:0;display:none;background:#000d;padding:10px;flex-direction:column;justify-content:center}
+#big canvas{width:100%;border:2px solid #fff;border-radius:8px}
+</style></head><body><div id="wrap"><canvas id="cv" width="360" height="640"></canvas>
+<div class="hud"><a class="pill" href="index.html">← Menu</a><span class="pill" id="cash"></span><span class="pill" id="who"></span></div>
+<canvas id="mm" width="120" height="56"></canvas><div id="mis" class="pill"></div><div id="toast"></div>
+<button id="mbtn">📋</button><button id="act" disabled>—</button><div id="bar"></div>
+<div id="big"><canvas id="bc" width="680" height="320"></canvas><button class="btn x" style="margin-top:8px" onclick="$('#big').style.display='none'">Fechar mapa</button></div>
+<div id="panel"><div class="box"><h2 id="pt"></h2><div id="pb"></div><button class="btn g" style="width:100%;margin-top:6px" onclick="closeP()">Fechar</button></div></div>
+<div id="sel"><div class="box"><h2>🏙️ CKR Cidade</h2><p style="text-align:center;font-size:13px">Escolha seu personagem</p><div class="chs" id="chs"></div><button class="btn" style="width:100%;padding:14px;font-size:18px" onclick="startGame()">JOGAR</button></div></div></div>
+<script>
+const $=s=>document.querySelector(s),CW=360,CH=640,WW=3400,WH=1600,cv=$('#cv'),ctx=cv.getContext('2d');
+const dist=(a,b)=>Math.sqrt(a*a+b*b),pick=a=>a[Math.floor(Math.random()*a.length)];
+const VEH={bike:{n:'Bike',e:'🚲',sp:150,price:0,len:26,w:9,c:'#3fa7ff',r:10},horse:{n:'Cavalo',e:'🐴',sp:190,price:1200,len:32,w:12,c:'#8b5a2b',r:11},
+ moto:{n:'Moto',e:'🏍️',sp:270,price:2500,len:30,w:10,c:'#e63946',r:11},car:{n:'Carro',e:'🚗',sp:340,price:5000,len:42,w:22,c:'#ffd23f',r:14}};
+const CHS=[{n:'Léo',c:'#2a6fdb',h:'#3a2a1a'},{n:'Ana',c:'#e0467c',h:'#f2c94c'},{n:'Zé',c:'#2fa55a',h:'#222'},{n:'Mia',c:'#f08a24',h:'#7a3b1b'}];
+const LINES=['Bom dia! A ponte liga Riverside a Hillside.','Dizem que a casa 14 está barata!','Pegue missões no 📋 para ganhar dinheiro.','Cavalo é lento, mas tem estilo.','Melhore sua casa para render aluguel.','Hoje o trânsito está calmo.','Tem uma loja em cada cidade.'];
+let S={name:'Player'+(1000+Math.floor(Math.random()*9000)),ch:-1,cash:500,own:['bike'],houses:{},home:0,x:380,y:760};
+try{Object.assign(S,JSON.parse(localStorage.getItem('ckr_cidade')||'{}'))}catch(e){}
+const save=()=>{S.x=P.x;S.y=P.y;try{localStorage.setItem('ckr_cidade',JSON.stringify(S))}catch(e){}};
+
+// ---------- mundo: 2 cidades (Riverside e Hillside) ligadas por uma ponte ----------
+const TY=['hhshhphhhhkhhshh','hhhshhphhshhhkhh'],CITY=['Riverside','Hillside'],BL=[],SOL=[[1600,0,200,700],[1600,820,200,780]];
+let bid=0;
+for(let c=0;c<2;c++)for(let r=0;r<4;r++)for(let q=0;q<4;q++){
+  const t=TY[c][r*4+q],x=(c?1860:60)+q*380,y=60+r*380,id=++bid;
+  const nm=t==='h'?'Casa '+id:t==='s'?'Loja':t==='k'?'Hospital':'Praça';
+  BL.push({id,t,x,y,city:c,name:nm+' · '+CITY[c],short:nm,price:1500+(q+r)*300+c*200,door:[x+130,y+(t==='p'?130:245)]});
+  if(t!=='p')SOL.push([x+20,y+20,220,200]);
+}
+const ROADX=[380,760,1140,2180,2560,2940],ROADY=[380,760,1140];
+function hit(x,y,r){for(const s of SOL)if(x+r>s[0]&&x-r<s[0]+s[2]&&y+r>s[1]&&y-r<s[1]+s[3])return true;return x<r||y<r||x>WW-r||y>WH-r}
+function mv(e,dx,dy,r){if(!hit(e.x+dx,e.y,r))e.x+=dx;if(!hit(e.x,e.y+dy,r))e.y+=dy}
+
+// ---------- jogador, pessoas, missões ----------
+const P={x:S.x,y:S.y,dir:0,veh:null,vx:0,vy:0};
+const NP=[];for(let i=0;i<22;i++){const h=Math.random()<.5,rx=pick(ROADX),ry=pick(ROADY);
+  NP.push({x:h?rx:300+Math.random()*2800,y:h?100+Math.random()*1400:ry,a:Math.random()*6,t:0,col:pick(['#c44','#48c','#4a6','#c8a','#da4']),name:pick(['Bia','Caio','Dani','Edu','Fê','Gui','Helô','Ivo','Jota','Lia']),line:pick(LINES)})}
+let M=null,OF=[],toastT=0,income=0;
+const doors=BL.filter(b=>b.t!=='p');
+function gen(){OF=[];for(let i=0;i<3;i++){const a=pick(doors);let b=pick(doors);while(b===a)b=pick(doors);const cross=a.city!==b.city;
+  OF.push({kind:i%2?'entrega':'carona',from:a,to:b,pay:Math.round(60+dist(a.door[0]-b.door[0],a.door[1]-b.door[1])/9+(cross?120:0))})}}
+gen();
+const bonus=()=>1+.1*Object.values(S.houses).reduce((a,b)=>a+b,0);
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';toastT=3}
+
+// ---------- entrada ----------
+const J={on:false,id:null,ox:0,oy:0,dx:0,dy:0},keys={};
+const cpos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*CW/r.width,(e.clientY-r.top)*CH/r.height]};
+cv.addEventListener('pointerdown',e=>{if(J.on)return;const[x,y]=cpos(e);J.on=true;J.id=e.pointerId;J.ox=x;J.oy=y;J.dx=J.dy=0;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!J.on||e.pointerId!==J.id)return;const[x,y]=cpos(e);J.dx=Math.max(-1,Math.min(1,(x-J.ox)/45));J.dy=Math.max(-1,Math.min(1,(y-J.oy)/45))});
+const jup=e=>{if(e.pointerId===J.id){J.on=false;J.dx=J.dy=0}};cv.addEventListener('pointerup',jup);cv.addEventListener('pointercancel',jup);
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if(e.key.toLowerCase()==='e'||e.key===' ')doAct();if(e.key.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=0});
+
+// ---------- interações ----------
+function near(){let best=null,bd=60;
+  for(const b of BL){if(b.t==='p')continue;const d=dist(P.x-b.door[0],P.y-b.door[1]);if(d<bd){bd=d;best={k:'b',b}}}
+  for(const n of NP){const d=dist(P.x-n.x,P.y-n.y);if(d<bd){bd=d;best={k:'n',n}}}
+  return best}
+function actLabel(a){if(!a)return null;if(a.k==='n')return '💬 Falar com '+a.n.name;const b=a.b;
+  if(b.t==='s')return '🛒 Loja';if(b.t==='k')return '🏥 Hospital';
+  return S.houses[b.id]!==undefined?'🏠 Entrar (casa '+b.id+')':'🏠 Casa '+b.id+' · $'+b.price}
+function doAct(){if($('#panel').style.display==='flex'||$('#sel').style.display==='flex')return;const a=near();if(!a)return;
+  if(a.k==='n'){openP('💬 '+a.n.name,'<p>'+a.n.line+'</p>');return}
+  const b=a.b;if(b.t==='s')return shop();if(b.t==='k')return openP('🏥 Hospital','<p>Você está saudável! 🙂</p>');house(b)}
+$('#act').onclick=doAct;$('#mbtn').onclick=missions;$('#mm').onclick=()=>{$('#big').style.display='flex';drawMap($('#bc').getContext('2d'),680,320)};
+function openP(t,h){$('#pt').textContent=t;$('#pb').innerHTML=h;$('#panel').style.display='flex'}
+function closeP(){$('#panel').style.display='none'}
+function shop(){openP('🛒 Loja de veículos','<p style="text-align:center">💵 '+S.cash+'</p>'+Object.keys(VEH).map(k=>{const v=VEH[k],o=S.own.includes(k);
+  return `<div class="it"><span>${v.e} ${v.n}<br><small>Vel. ${v.sp}</small></span>`+(o?'<b>✔ Seu</b>':`<button class="btn" onclick="buyV('${k}')">💵 ${v.price}</button>`)+'</div>'}).join(''))}
+function buyV(k){const v=VEH[k];if(S.cash<v.price)return toast('Dinheiro insuficiente');S.cash-=v.price;S.own.push(k);save();toast(v.n+' comprado!');renderBar();shop();hud()}
+function house(b){const l=S.houses[b.id];
+  if(l===undefined)return openP('🏠 '+b.name,`<p>Preço: 💵 ${b.price}</p><button class="btn" style="width:100%" onclick="buyH(${b.id})">Comprar casa</button>`);
+  const up=800*(l+1);
+  openP('🏠 '+b.name+' (nível '+l+')',`<p>Aluguel: 💵 ${2+3*l} a cada 20s · Bônus nas missões: +${l*10}%</p>`+(l<3?`<div class="it"><span>Melhorar casa</span><button class="btn" onclick="upH(${b.id})">💵 ${up}</button></div>`:'<div class="it"><span>Casa no nível máximo ⭐</span></div>')+
+  `<div class="it"><span>${S.home===b.id?'🏡 Você mora aqui':'Morar aqui'}</span><button class="btn" onclick="S.home=${b.id};save();closeP();toast('Nova moradia!')">Morar</button></div>`+
+  `<div class="it"><span>Dormir e salvar</span><button class="btn" onclick="save();closeP();toast('Jogo salvo! 💤')">Dormir</button></div>`)}
+function buyH(id){const b=BL[id-1];if(S.cash<b.price)return toast('Dinheiro insuficiente');S.cash-=b.price;S.houses[id]=0;if(!S.home)S.home=id;save();hud();house(b)}
+function upH(id){const b=BL[id-1],c=800*(S.houses[id]+1);if(S.cash<c)return toast('Dinheiro insuficiente');S.cash-=c;S.houses[id]++;save();hud();house(b)}
+function missions(){let h=M?`<div class="it"><span>▶ ${M.kind==='carona'?'Carona':'Entrega'}: ${M.stage?'leve até':'busque em'} <b>${(M.stage?M.to:M.from).name}</b><br><small>Prêmio 💵 ${M.pay}</small></span><button class="btn x" onclick="M=null;closeP()">Cancelar</button></div>`:'';
+  h+=OF.map((o,i)=>`<div class="it"><span>${o.kind==='carona'?'🚕 Carona':'📦 Entrega'}<br><small>${o.from.name} → ${o.to.name}</small></span><button class="btn" onclick="accept(${i})">💵 ${o.pay}</button></div>`).join('');
+  openP('📋 Missões',h+(M?'':'<p style="font-size:12px">Carona exige moto, carro ou cavalo.</p>'))}
+function accept(i){M={...OF[i],stage:0};OF.splice(i,1);closeP();toast('Missão aceita! Siga o marcador ⭐')}
+function setVeh(k){if(!k){P.veh=null;return renderBar()}if(!S.own.includes(k))return toast('Compre na loja 🛒');P.veh=k;renderBar()}
+function renderBar(){$('#bar').innerHTML=`<button class="${P.veh?'':'on'}" onclick="setVeh(null)">🚶</button>`+Object.keys(VEH).map(k=>`<button class="${P.veh===k?'on':''}" onclick="setVeh('${k}')">${S.own.includes(k)?VEH[k].e:'🔒'}</button>`).join('')}
+function hud(){$('#cash').textContent='💵 '+S.cash;$('#who').textContent=S.name;
+  $('#mis').textContent=M?(M.kind==='carona'?'🚕 ':'📦 ')+(M.stage?'Leve até ':'Busque em ')+(M.stage?M.to:M.from).name:'📋 Sem missão ativa';}
+
+// ---------- desenho ----------
+function person(x,y,col,hair,dir,s=1){ctx.save();ctx.translate(x,y);ctx.rotate(dir);ctx.scale(s,s);
+  ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(0,0,6,10,0,0,7);ctx.fill();ctx.fillStyle='#f1c9a0';ctx.beginPath();ctx.arc(0,0,6,0,7);ctx.fill();
+  ctx.fillStyle=hair;ctx.beginPath();ctx.arc(-1,0,5,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(4,-2,3,4);ctx.restore()}
+function vehicle(x,y,dir,k){const v=VEH[k];ctx.save();ctx.translate(x,y);ctx.rotate(dir);
+  ctx.fillStyle='#0004';ctx.fillRect(-v.len/2+2,-v.w/2+3,v.len,v.w);ctx.fillStyle=v.c;ctx.beginPath();ctx.roundRect(-v.len/2,-v.w/2,v.len,v.w,4);ctx.fill();
+  if(k==='car'){ctx.fillStyle='#223';ctx.fillRect(-4,-v.w/2+3,12,v.w-6);ctx.fillStyle='#ffe';ctx.fillRect(v.len/2-3,-v.w/2+2,3,4);ctx.fillRect(v.len/2-3,v.w/2-6,3,4)}
+  else if(k==='horse'){ctx.fillStyle=v.c;ctx.beginPath();ctx.arc(v.len/2,0,6,0,7);ctx.fill();ctx.fillStyle='#4a2c10';ctx.fillRect(-v.len/2-5,-1,6,2)}
+  else{ctx.fillStyle='#111';ctx.fillRect(-v.len/2,-2,5,4);ctx.fillRect(v.len/2-5,-2,5,4)}ctx.restore()}
+function marker(b,col,t){ctx.strokeStyle=col;ctx.lineWidth=4;ctx.beginPath();ctx.arc(b.door[0],b.door[1],20+Math.sin(t/200)*4,0,7);ctx.stroke();ctx.fillStyle=col;ctx.font='20px Arial';ctx.textAlign='center';ctx.fillText('⭐',b.door[0],b.door[1]-30)}
+function drawWorld(t){
+  const cx=P.x-CW/2,cy=P.y-CH/2-40;ctx.fillStyle='#3d9a4a';ctx.fillRect(0,0,CW,CH);ctx.save();ctx.translate(-cx,-cy);
+  ctx.fillStyle='#3a3d44';ctx.fillRect(0,0,1600,WH);ctx.fillRect(1800,0,1600,WH);
+  ctx.fillStyle='#2a79c9';ctx.fillRect(1600,0,200,WH);for(let y=20;y<WH;y+=60){ctx.fillStyle='#ffffff30';ctx.fillRect(1620+(y%120),y,40,3)}
+  ctx.fillStyle='#8a6a45';ctx.fillRect(1590,700,220,120);ctx.fillStyle='#3a3d44';ctx.fillRect(1590,712,220,96);
+  ctx.strokeStyle='#ffffff90';ctx.lineWidth=3;ctx.setLineDash([22,22]);
+  for(const rx of ROADX){ctx.beginPath();ctx.moveTo(rx,0);ctx.lineTo(rx,WH);ctx.stroke()}
+  for(const ry of ROADY){ctx.beginPath();ctx.moveTo(0,ry);ctx.lineTo(3400,ry);ctx.stroke()}ctx.setLineDash([]);
+  for(const b of BL){if(b.x>cx+CW||b.x+260<cx||b.y>cy+CH||b.y+260<cy)continue;
+    ctx.fillStyle=b.t==='p'?'#58b368':'#9aa0a6';ctx.fillRect(b.x,b.y,260,260);
+    if(b.t==='p'){ctx.fillStyle='#2f7a3a';for(let i=0;i<6;i++){ctx.beginPath();ctx.arc(b.x+40+i%3*90,b.y+60+(i>2?110:0),22,0,7);ctx.fill()}}
+    else{const l=S.houses[b.id],own=l!==undefined,roof=b.t==='s'?'#e0a030':b.t==='k'?'#eee':own?['#3aa05a','#2f8fd0','#9b59d0','#ffd23f'][l]:'#b5533c';
+      ctx.fillStyle='#d9d2c5';ctx.fillRect(b.x+20,b.y+20,220,200);ctx.fillStyle=roof;ctx.fillRect(b.x+30,b.y+30,200,180);
+      ctx.fillStyle='#0003';ctx.fillRect(b.x+130,b.y+30,4,180);
+      if(b.t==='k'){ctx.fillStyle='#d22';ctx.fillRect(b.x+110,b.y+90,40,12);ctx.fillRect(b.x+124,b.y+76,12,40)}
+      ctx.fillStyle='#4a3a2a';ctx.fillRect(b.x+118,b.y+220,24,22);
+      ctx.fillStyle='#fff';ctx.font='bold 14px Arial';ctx.textAlign='center';ctx.fillText(own?'🏠 '+b.short+' ★'+l:b.short,b.x+130,b.y+125)}}
+  const tgt=M?(M.stage?M.to:M.from):null;if(tgt)marker(tgt,M.stage?'#35e04a':'#ffd23f',t);
+  for(const n of NP)person(n.x,n.y,n.col,'#333',n.a,1);
+  if(P.veh){vehicle(P.x,P.y,P.dir,P.veh);if(M&&M.stage&&M.kind==='carona'){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(P.x-4*Math.cos(P.dir),P.y-4*Math.sin(P.dir),4,0,7);ctx.fill()}
+    const c=CHS[S.ch]||CHS[0];ctx.fillStyle='#f1c9a0';ctx.beginPath();ctx.arc(P.x,P.y,5,0,7);ctx.fill();ctx.fillStyle=c.h;ctx.beginPath();ctx.arc(P.x-1,P.y,4,0,7);ctx.fill()}
+  else{const c=CHS[S.ch]||CHS[0];person(P.x,P.y,c.c,c.h,P.dir,1.2)}
+  ctx.restore();
+  if(J.on){ctx.strokeStyle='#fff8';ctx.lineWidth=3;ctx.beginPath();ctx.arc(J.ox,J.oy,45,0,7);ctx.stroke();ctx.fillStyle='#fff6';ctx.beginPath();ctx.arc(J.ox+J.dx*45,J.oy+J.dy*45,18,0,7);ctx.fill()}
+}
+function drawMap(c,w,h){const sx=w/WW,sy=h/WH;c.fillStyle='#3d9a4a';c.fillRect(0,0,w,h);c.fillStyle='#3a3d44';c.fillRect(0,0,1600*sx,h);c.fillRect(1800*sx,0,1600*sx,h);
+  c.fillStyle='#2a79c9';c.fillRect(1600*sx,0,200*sx,h);c.fillStyle='#8a6a45';c.fillRect(1600*sx,700*sy,200*sx,120*sy);
+  for(const b of BL){c.fillStyle=b.t==='p'?'#58b368':b.t==='s'?'#e0a030':b.t==='k'?'#fff':S.houses[b.id]!==undefined?'#3aa05a':'#b5533c';c.fillRect(b.x*sx,b.y*sy,260*sx,260*sy)}
+  if(w>300){c.fillStyle='#fff';c.font='bold 16px Arial';c.textAlign='center';c.fillText('Riverside',800*sx,20);c.fillText('Hillside',2600*sx,20);c.fillText('Ponte',1700*sx,690*sy)}
+  const tg=M?(M.stage?M.to:M.from):null;if(tg){c.fillStyle='#ffd23f';c.beginPath();c.arc(tg.door[0]*sx,tg.door[1]*sy,w>300?7:4,0,7);c.fill()}
+  c.fillStyle='#fff';c.beginPath();c.arc(P.x*sx,P.y*sy,w>300?6:3,0,7);c.fill();c.strokeStyle='#e22';c.lineWidth=2;c.stroke()}
+
+// ---------- laço principal ----------
+let last=performance.now(),saveT=0;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(S.ch>=0&&$('#sel').style.display!=='flex'){
+    let ix=J.dx+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),iy=J.dy+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+    const m=Math.min(1,dist(ix,iy));
+    if($('#panel').style.display!=='flex'&&m>.1){const v=P.veh?VEH[P.veh]:{sp:95,r:9},a=Math.atan2(iy,ix);
+      let d=((a-P.dir+9.4248)%6.2832)-3.1416;P.dir+=d*Math.min(1,dt*(P.veh==='car'?5:9));
+      mv(P,Math.cos(P.dir)*v.sp*m*dt,Math.sin(P.dir)*v.sp*m*dt,v.r)}
+    for(const n of NP){n.t-=dt;if(n.t<=0){n.t=1+Math.random()*3;n.a=Math.random()*6.28}const ox=n.x,oy=n.y;mv(n,Math.cos(n.a)*30*dt,Math.sin(n.a)*30*dt,8);if(n.x===ox&&n.y===oy)n.t=0}
+    if(M){const tg=M.stage?M.to:M.from;if(dist(P.x-tg.door[0],P.y-tg.door[1])<46){
+      if(!M.stage){if(M.kind==='carona'&&(!P.veh||P.veh==='bike')){if(toastT<=0)toast('Precisa de moto, carro ou cavalo!')}else{M.stage=1;toast(M.kind==='carona'?'Passageiro a bordo! 🚕':'Encomenda coletada! 📦')}}
+      else{const p=Math.round(M.pay*bonus());S.cash+=p;toast('Missão concluída! +💵 '+p);M=null;if(OF.length<3)gen();save()}hud()}}
+    income+=dt;if(income>=20){income=0;let r=0;for(const id in S.houses)r+=2+3*S.houses[id];if(r){S.cash+=r;toast('Aluguel recebido: +💵 '+r)}hud()}
+    saveT+=dt;if(saveT>10){saveT=0;save()}
+    if(toastT>0){toastT-=dt;if(toastT<=0)$('#toast').style.display='none'}
+    const a=near(),lb=actLabel(a);$('#act').disabled=!lb;$('#act').textContent=lb||'—';
+    drawWorld(now);drawMap($('#mm').getContext('2d'),120,56);hud();
+  }
+  requestAnimationFrame(frame);
+}
+// ---------- início ----------
+function renderSel(){$('#chs').innerHTML=CHS.map((c,i)=>`<div class="ch ${S.ch===i?'on':''}" onclick="S.ch=${i};renderSel()"><i style="background:${c.c};border:4px solid ${c.h}"></i>${c.n}</div>`).join('')}
+function startGame(){if(S.ch<0)S.ch=0;$('#sel').style.display='none';save();hud();renderBar()}
+if(S.ch<0){S.ch=-1;$('#sel').style.display='flex';renderSel()}else{hud();renderBar()}
+addEventListener('pagehide',save);
+requestAnimationFrame(frame);
+</script></body></html>
