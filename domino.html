@@ -1,14 +1,20 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Dominó Online</title><link rel="stylesheet" href="style.css"></head><body><main class="game-shell">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Dominó Online</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png"></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">🁣 CKR DOMINÓ ONLINE</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
-<button id="find" class="primary">Encontrar adversário</button><button id="solo">Jogar contra robô 🤖</button><button id="create">Criar sala privada</button>
+<button id="find" class="primary">Encontrar adversário</button><select id="diff" title="Dificuldade do computador" style="padding:9px 10px;border-radius:10px;background:#0d1830;color:#fff;border:1px solid #28456c"><option value="0">Fácil</option><option value="1">Normal</option><option value="2">Difícil</option><option value="3">Mestre 😈</option></select><button id="solo">Jogar contra robô 🤖</button><button id="create">Criar sala privada</button>
 <input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala.</div>
 <div class="layout"><section class="playarea panel"><div class="score" id="score">Placar: 0 × 0</div><p id="turn" class="msg">Aguardando jogadores...</p><h3>Peças na mesa</h3><div id="board" class="boardline"></div><h3>Suas peças</h3><div id="hand" class="tile-hand"></div><div class="actions"><button id="pass">Comprar / Passar</button><button id="newround">Nova rodada</button></div><p class="small">Clique numa peça e escolha uma ponta. Se não tiver jogada, compre uma peça. Se o monte acabar, passe.</p></section>
 <aside class="side"><div class="panel"><b>Partida</b><p id="players">Jogador 1 × Jogador 2</p><p id="opphand" class="small">Peças do adversário: —</p><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
 let s=null,host=false,solo=false,botActing=false,selected=null;
+const diffEl=document.querySelector('#diff'),DNAMES=['Fácil','Normal','Difícil','Mestre 😈'];
+try{diffEl.value=localStorage.getItem('ckr_dif')||'1'}catch(e){}
+const DIFF=()=>{const v=parseInt(diffEl.value,10);return v>=0&&v<=3?v:1};
+diffEl.onchange=()=>{try{localStorage.setItem('ckr_dif',diffEl.value)}catch(e){}};
+
 function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
-function initial(){let deck=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)deck.push([a,b]);shuffle(deck);return {started:true,hands:[deck.splice(0,7),deck.splice(0,7)],pile:deck,chain:[],ends:null,turn:0,score:[0,0],passes:0,over:false};}
+const oppLacks=new Set();
+function initial(){oppLacks.clear();let deck=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)deck.push([a,b]);shuffle(deck);return {started:true,hands:[deck.splice(0,7),deck.splice(0,7)],pile:deck,chain:[],ends:null,turn:0,score:[0,0],passes:0,over:false};}
 function legal(t){if(!s.chain.length)return true;return t[0]===s.ends[0]||t[1]===s.ends[0]||t[0]===s.ends[1]||t[1]===s.ends[1]}
 function draw(){document.querySelector('#board').innerHTML=s.chain.map(t=>`<span class="boardtile">${t[0]} │ ${t[1]}</span>`).join('')||'<span class="small">A primeira peça ainda não foi colocada.</span>';
 const hand=document.querySelector('#hand');hand.innerHTML='';s.hands[host?0:1].forEach((t,i)=>{const b=document.createElement('button');b.className='domino-tile';b.textContent=t[0]+' | '+t[1];b.disabled=s.turn!==(host?0:1)||s.over||!legal(t);b.onclick=()=>{const left=!s.chain.length||t[0]===s.ends[0]||t[1]===s.ends[0];const right=!s.chain.length||t[0]===s.ends[1]||t[1]===s.ends[1];let side='right';if(s.chain.length&&left&&right)side=confirm('Colocar na ponta esquerda? OK = esquerda; Cancelar = direita')?'left':'right';else if(left)side='left';play(i,side)};hand.append(b)});
@@ -21,8 +27,55 @@ if(!s.chain.length){hand.splice(i,1);s.chain.push(t);s.ends=[t[0],t[1]]}
 else if(side==='left'){if(t[1]===s.ends[0]){hand.splice(i,1);s.chain.unshift(t)}else if(t[0]===s.ends[0]){hand.splice(i,1);s.chain.unshift([t[1],t[0]])}else return;s.ends[0]=s.chain[0][0]}
 else{if(t[0]===s.ends[1]){hand.splice(i,1);s.chain.push(t)}else if(t[1]===s.ends[1]){hand.splice(i,1);s.chain.push([t[1],t[0]])}else return;s.ends[1]=s.chain[s.chain.length-1][1]}
 s.passes=0;CKRSound?.play('tile');if(!hand.length){s.over=true;s.score[s.turn]+=s.chain.flat().reduce((a,b)=>a+b,0);CKRSound?.play('win')}else s.turn=1-s.turn;draw();if(!solo)gameSendState(s);else if(s.turn===1)setTimeout(botTurn,550)}
-function botTurn(){if(!solo||!s||s.over||s.turn!==1)return;const h=s.hands[1];let choices=h.map((t,i)=>({t,i})).filter(x=>legal(x.t));if(choices.length){const pick=choices.sort((a,b)=>(b.t[0]+b.t[1])-(a.t[0]+a.t[1]))[0],t=pick.t;let side='right';if(s.chain.length){const left=t[0]===s.ends[0]||t[1]===s.ends[0],right=t[0]===s.ends[1]||t[1]===s.ends[1];side=left&&!right?'left':'right'}botActing=true;play(pick.i,side);botActing=false;return}if(s.pile.length){h.push(s.pile.pop());CKRSound?.play('draw');draw();setTimeout(botTurn,450);return}s.passes++;if(s.passes>=2){s.over=true;let pts=s.hands.map(h=>h.flat().reduce((a,b)=>a+b,0));if(pts[0]!==pts[1])s.score[pts[0]<pts[1]?0:1]+=Math.abs(pts[0]-pts[1]);CKRSound?.play('win')}else s.turn=0;draw()}
-document.querySelector('#pass').onclick=()=>{if(!s||s.over||(solo?s.turn!==0:s.turn!==(host?0:1)))return;let hand=s.hands[s.turn];if(s.pile.length){hand.push(s.pile.pop());CKRSound?.play('draw');draw();if(!solo)gameSendState(s);return} s.passes++;if(s.passes>=2){s.over=true;let pts=s.hands.map(h=>h.flat().reduce((a,b)=>a+b,0));if(pts[0]!==pts[1])s.score[pts[0]<pts[1]?0:1]+=Math.abs(pts[0]-pts[1]);}else s.turn=1-s.turn;draw();if(!solo)gameSendState(s);else if(s.turn===1)setTimeout(botTurn,500)};
+// pontas do jogo depois de jogar a peça t na ponta 'side'
+function endsAfter(t,side){
+  if(!s.chain.length)return [t[0],t[1]];
+  const e=[s.ends[0],s.ends[1]];
+  if(side==='left')e[0]=t[1]===s.ends[0]?t[0]:t[1];else e[1]=t[0]===s.ends[1]?t[1]:t[0];
+  return e;
+}
+function botChoose(choices){
+  const lvl=DIFF(),pips=t=>t[0]+t[1],opts=[];
+  choices.forEach(({t,i})=>{
+    if(!s.chain.length){opts.push({i,t,side:'right'});return}
+    if(t[0]===s.ends[0]||t[1]===s.ends[0])opts.push({i,t,side:'left'});
+    if(t[0]===s.ends[1]||t[1]===s.ends[1])opts.push({i,t,side:'right'});
+  });
+  if(lvl===0){                                                         // Fácil: quase sempre a peça mais fraca
+    if(Math.random()<.25)return opts[Math.random()*opts.length|0];
+    return opts.slice().sort((a,b)=>pips(a.t)-pips(b.t))[0];
+  }
+  if(lvl===1){                                                         // Normal: peça pesada que deixa jogadas na mão
+    let b1=null;
+    for(const o of opts){
+      const e=endsAfter(o.t,o.side),rest=s.hands[1].filter((_,k)=>k!==o.i);
+      const sc=pips(o.t)+rest.filter(x=>e.some(n=>x[0]===n||x[1]===n)).length*3+(o.t[0]===o.t[1]?2:0);
+      if(!b1||sc>b1.sc)b1={sc,o};
+    }
+    return b1.o;
+  }
+  // Difícil/Mestre: conta as peças que já saíram e joga para deixar o adversário sem jogada
+  const key=t=>Math.min(t[0],t[1])*7+Math.max(t[0],t[1]),seen=new Set();
+  s.chain.forEach(t=>seen.add(key(t)));s.hands[1].forEach(t=>seen.add(key(t)));
+  const unseen=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)if(!seen.has(a*7+b))unseen.push([a,b]);
+  const hit=(t,e)=>e.some(n=>t[0]===n||t[1]===n);
+  const lacks=n=>oppLacks.has(n); // números que o adversário não tinha quando precisou comprar peça
+  let best=null;
+  for(const o of opts){
+    const e=endsAfter(o.t,o.side),rest=s.hands[1].filter((_,k)=>k!==o.i);
+    const mine=rest.filter(x=>hit(x,e)).length;
+    // Mestre: peças que contêm um número que o adversário já mostrou não ter valem menos como ameaça
+    const theirs=unseen.filter(x=>hit(x,e)).reduce((a,x)=>a+(lvl>=3&&(lacks(x[0])||lacks(x[1]))?.35:1),0);
+    let sc=pips(o.t)*(lvl>=3?.6:1)+mine*5-theirs*(lvl>=3?4:2)+(o.t[0]===o.t[1]?3:0);
+    if(lvl>=3&&e[0]===e[1])sc+=3;
+    if(lvl>=3)sc+=e.filter(lacks).length*6; // deixa nas pontas números que o adversário não tem
+    if(!rest.length)sc+=1000; // bater (acabar as peças) vale mais que tudo
+    if(!best||sc>best.sc)best={sc,o};
+  }
+  return best.o;
+}
+function botTurn(){if(!solo||!s||s.over||s.turn!==1)return;const h=s.hands[1];let choices=h.map((t,i)=>({t,i})).filter(x=>legal(x.t));if(choices.length){const m=botChoose(choices);botActing=true;play(m.i,m.side);botActing=false;return}if(s.pile.length){h.push(s.pile.pop());CKRSound?.play('draw');draw();setTimeout(botTurn,450);return}s.passes++;if(s.passes>=2){s.over=true;let pts=s.hands.map(h=>h.flat().reduce((a,b)=>a+b,0));if(pts[0]!==pts[1])s.score[pts[0]<pts[1]?0:1]+=Math.abs(pts[0]-pts[1]);CKRSound?.play('win')}else s.turn=0;draw()}
+document.querySelector('#pass').onclick=()=>{if(!s||s.over||(solo?s.turn!==0:s.turn!==(host?0:1)))return;let hand=s.hands[s.turn];if(solo&&s.chain.length&&!hand.some(legal)){oppLacks.add(s.ends[0]);oppLacks.add(s.ends[1])}if(s.pile.length){hand.push(s.pile.pop());CKRSound?.play('draw');draw();if(!solo)gameSendState(s);return} s.passes++;if(s.passes>=2){s.over=true;let pts=s.hands.map(h=>h.flat().reduce((a,b)=>a+b,0));if(pts[0]!==pts[1])s.score[pts[0]<pts[1]?0:1]+=Math.abs(pts[0]-pts[1]);}else s.turn=1-s.turn;draw();if(!solo)gameSendState(s);else if(s.turn===1)setTimeout(botTurn,500)};
 document.querySelector('#newround').onclick=()=>{if(!host)return alert('Somente quem criou a sala pode iniciar nova rodada.');s=initial();gameSendState(s);draw()};
 window.CKR_REMOTE_STATE=(st)=>{if(st){s=st;draw()}};
 document.querySelector('#solo').onclick=()=>{solo=true;host=true;s=initial();selected=null;document.querySelector('#roommsg').textContent='Modo treino: você joga com as peças de baixo contra o robô. Boa partida!';draw()};

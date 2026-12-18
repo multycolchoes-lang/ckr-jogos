@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CKR TRON Online</title><link rel="stylesheet" href="style.css">
+<title>CKR TRON Online</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
 .tron-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;align-items:start}
 .tron-stage{padding:12px}.tron-canvas{display:block;width:100%;max-width:900px;margin:auto;background:#050914;border:1px solid #28456c;border-radius:10px;touch-action:none}
@@ -13,7 +13,7 @@
 </style></head>
 <body><main class="game-shell">
 <div class="topbar"><div class="brand">⚡ CKR TRON ONLINE</div><a href="index.html">← Menu de jogos</a></div>
-<div class="room-actions panel"><button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="solo">Treinar contra robô</button><a href="index.html" class="btn">Menu</a></div>
+<div class="room-actions panel"><button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><select id="diff" title="Dificuldade do computador" style="padding:9px 10px;border-radius:10px;background:#0d1830;color:#fff;border:1px solid #28456c"><option value="0">Fácil</option><option value="1">Normal</option><option value="2">Difícil</option><option value="3">Mestre 😈</option></select><button id="solo">Treinar contra robô</button><a href="index.html" class="btn">Menu</a></div>
 <div id="roommsg" class="msg">Entre na conta pela página inicial e encontre um adversário ou crie uma sala. Ou clique em "Treinar contra robô".</div>
 <div class="tron-layout"><section class="panel tron-stage">
 <div id="turn" class="msg">Aguardando jogadores...</div>
@@ -24,14 +24,19 @@
 <div class="pad"><span class="empty"></span><button data-dir="up">▲</button><span class="empty"></span><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div></div>
 <div class="panel"><b>Como vencer</b><p class="hintline">Cada moto deixa uma trilha luminosa. Se bater na parede, no próprio rastro ou no rastro do adversário, perde a rodada. A partida termina quando alguém alcançar 5 pontos.</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script>
 <script>
 (()=>{
 const canvas=document.querySelector('#arena'),ctx=canvas.getContext('2d');
-const COLS=60,ROWS=36,CELL=15,WIN=5,STEP_MS=95;
+const COLS=60,ROWS=36,CELL=15,WIN=5;let STEP_MS=95;
 let room=null,host=false,solo=false,state=null,loop=null,lastTick=0,paused=false;
 const dirs={up:{x:0,y:-1},right:{x:1,y:0},down:{x:0,y:1},left:{x:-1,y:0}};
 const $=s=>document.querySelector(s);
+const diffEl=document.querySelector('#diff'),DNAMES=['Fácil','Normal','Difícil','Mestre 😈'];
+try{diffEl.value=localStorage.getItem('ckr_dif')||'1'}catch(e){}
+const DIFF=()=>{const v=parseInt(diffEl.value,10);return v>=0&&v<=3?v:1};
+diffEl.onchange=()=>{try{localStorage.setItem('ckr_dif',diffEl.value)}catch(e){}};
+
 
 function freshRound(scores=[0,0],round=1){
   return {started:true,round,scores,phase:'ready',winner:null,
@@ -94,14 +99,60 @@ function startLoop(){
     step();
   },20);
 }
+// mapa de distâncias (busca em largura) a partir de uma célula
+function floodMap(sx,sy,blocked){
+  const dist=new Int16Array(COLS*ROWS).fill(-1),q=[sy*COLS+sx];dist[q[0]]=0;
+  for(let h=0;h<q.length;h++){
+    const v=q[h],x=v%COLS,y=(v-x)/COLS;
+    for(const k in dirs){
+      const nx=x+dirs[k].x,ny=y+dirs[k].y;
+      if(nx<0||nx>=COLS||ny<0||ny>=ROWS)continue;
+      const w=ny*COLS+nx;
+      if(dist[w]>=0||blocked[w])continue;
+      dist[w]=dist[v]+1;q.push(w);
+    }
+  }
+  return dist;
+}
 function botMove(){
-  const p=state.players[1],old=dirs[p.dir];
-  const free=(x,y,d,n)=>{for(let k=1;k<=n;k++)if(occupied(x+dirs[d].x*k,y+dirs[d].y*k))return false;return true};
+  const lvl=DIFF(),p=state.players[1],o=state.players[0],old=dirs[p.dir];
   const cands=Object.keys(dirs).filter(d=>!(dirs[d].x===-old.x&&dirs[d].y===-old.y));
-  const safe=cands.filter(d=>free(p.x,p.y,d,3));
-  const ok=safe.length?safe:cands.filter(d=>free(p.x,p.y,d,1));
-  if(!ok.length)return;
-  p.next=(ok.includes(p.dir)&&Math.random()>.08)?p.dir:ok[Math.random()*ok.length|0];
+  const free=(x,y,d,n)=>{for(let k=1;k<=n;k++)if(occupied(x+dirs[d].x*k,y+dirs[d].y*k))return false;return true};
+  if(lvl<=1){ // Fácil / Normal: enxerga poucas casas à frente e faz curvas aleatórias
+    const look=lvl===0?2:3,rnd=lvl===0?.2:.08;
+    const safe=cands.filter(d=>free(p.x,p.y,d,look));
+    const ok=safe.length?safe:cands.filter(d=>free(p.x,p.y,d,1));
+    if(!ok.length)return;
+    p.next=(ok.includes(p.dir)&&Math.random()>rnd)?p.dir:ok[Math.random()*ok.length|0];
+    return;
+  }
+  // Difícil: escolhe o lado com mais espaço livre. Mestre: disputa território (quem chega primeiro em cada casa).
+  const blocked=new Uint8Array(COLS*ROWS);
+  state.players.forEach(q=>q.trail.forEach(v=>{blocked[v]=1}));
+  const oNext=Object.keys(dirs).map(k=>({x:o.x+dirs[k].x,y:o.y+dirs[k].y}));
+  let best=null;
+  for(const d of cands){
+    const nx=p.x+dirs[d].x,ny=p.y+dirs[d].y;
+    if(occupied(nx,ny))continue;
+    const headOn=oNext.some(q=>q.x===nx&&q.y===ny);
+    const mine=floodMap(nx,ny,blocked);
+    let area=0;for(let i=0;i<mine.length;i++)if(mine[i]>=0)area++;
+    let score;
+    if(lvl===2)score=area-(headOn?30:0)+(d===p.dir?.5:0);
+    else{
+      const b2=blocked.slice();b2[ny*COLS+nx]=1;
+      const theirs=floodMap(o.x,o.y,b2);
+      let mc=0,tc=0;
+      for(let i=0;i<mine.length;i++){
+        const a=mine[i],b=theirs[i];
+        if(a>=0&&(b<0||a<b))mc++;else if(b>=0&&(a<0||b<a))tc++;
+      }
+      score=(mc-tc)+area*.01-(headOn?60:0);
+    }
+    score+=Math.random()*.1;
+    if(!best||score>best.score)best={score,d};
+  }
+  if(best)p.next=best.d;
 }
 function step(){
   if(solo)botMove();
@@ -141,14 +192,14 @@ window.CKR_REMOTE_STATE=s=>{
 };
 
 $('#solo').onclick=()=>{
-  solo=true;host=true;paused=false;
-  room={host_nick:'Você',guest_nick:'Robô 🤖',guest_id:'bot'};
+  solo=true;host=true;paused=false;STEP_MS=[115,95,85,72][DIFF()];
+  room={host_nick:'Você',guest_nick:'Robô 🤖 ('+DNAMES[DIFF()]+')',guest_id:'bot'};
   state=freshRound();
   $('#roommsg').textContent='Modo treino: você é o azul contra o robô. Clique em "Iniciar".';
   hud();startLoop();
 };
 setupRoomUI('tron',{initialState:()=>freshRound(),onReady:(r,isHost)=>{
-  solo=false;room=r;host=isHost;
+  solo=false;STEP_MS=95;room=r;host=isHost;
   state=r.state?.players?r.state:freshRound();
   if(host&&r.status==='playing'&&state.phase==='playing')startLoop();
   hud();

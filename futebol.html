@@ -1,21 +1,48 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Futebol 1x1</title><link rel="stylesheet" href="style.css"></head><body><main class="game-shell">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Futebol 1x1</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png"></head><body><main class="game-shell">
 <div class="topbar"><div class="brand">⚽ CKR FUTEBOL 1x1</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
-<button id="find" class="primary">Encontrar adversário</button><button id="solo">Jogar contra robô 🤖</button><button id="create">Criar sala privada</button>
+<button id="find" class="primary">Encontrar adversário</button><select id="diff" title="Dificuldade do computador" style="padding:9px 10px;border-radius:10px;background:#0d1830;color:#fff;border:1px solid #28456c"><option value="0">Fácil</option><option value="1">Normal</option><option value="2">Difícil</option><option value="3">Mestre 😈</option></select><button id="solo">Jogar contra robô 🤖</button><button id="create">Criar sala privada</button>
 <input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala.</div>
 <div class="layout"><section class="playarea panel"><div id="score" class="score">0 × 0</div><canvas id="field" class="gamecanvas" width="800" height="500"></canvas><div class="msg" id="turn">Aguardando partida...</div><p class="small">Use WASD ou as setas para mover. No celular, use os botões direcionais. O jogador da esquerda é o anfitrião.</p><div class="actions"><button data-key="up">▲</button><button data-key="left">◀</button><button data-key="down">▼</button><button data-key="right">▶</button></div></section>
 <aside class="side"><div class="panel"><b>Chat da partida</b><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
 const cv=document.querySelector('#field'),c=cv.getContext('2d');let s=null,host=false,solo=false,keys={},lastSend=0,remote=null,loop=null,botTick=0;
+const diffEl=document.querySelector('#diff'),DNAMES=['Fácil','Normal','Difícil','Mestre 😈'];
+try{diffEl.value=localStorage.getItem('ckr_dif')||'1'}catch(e){}
+const DIFF=()=>{const v=parseInt(diffEl.value,10);return v>=0&&v<=3?v:1};
+diffEl.onchange=()=>{try{localStorage.setItem('ckr_dif',diffEl.value)}catch(e){}};
+
 function initial(){return {started:true,p:[{x:130,y:250},{x:670,y:250}],ball:{x:400,y:250,vx:0,vy:0},score:[0,0],time:90,ended:false};}
 function render(){c.clearRect(0,0,800,500);c.fillStyle='#16834c';c.fillRect(0,0,800,500);c.strokeStyle='#e9fff0';c.lineWidth=4;c.strokeRect(15,15,770,470);c.beginPath();c.moveTo(400,15);c.lineTo(400,485);c.stroke();c.beginPath();c.arc(400,250,65,0,7);c.stroke();c.strokeRect(15,170,90,160);c.strokeRect(695,170,90,160);
 [[s.p[0],'#ffd34d'],[s.p[1],'#56b6ff']].forEach(([p,col])=>{c.beginPath();c.arc(p.x,p.y,22,0,7);c.fillStyle=col;c.fill();c.strokeStyle='#142';c.stroke()});c.beginPath();c.arc(s.ball.x,s.ball.y,12,0,7);c.fillStyle='#fff';c.fill();c.strokeStyle='#222';c.stroke();
 document.querySelector('#score').textContent=s.score[0]+' × '+s.score[1];document.querySelector('#turn').textContent=s.ended?'Fim de jogo!':`Tempo restante: ${Math.ceil(s.time)}s`;}
+// robô: Fácil (lento) < Normal < Difícil (antecipa a bola e chuta alinhado ao gol) < Mestre (mais rápido que você)
+let botStuck=0,botEvade=0,lastBall={x:0,y:0};
+function botMove(bot,b){
+  const lvl=DIFF();botTick++;
+  const spd=[.8,2.1,3.0,3.7][lvl];
+  // anti-impasse: se a bola ficou parada entre os dois por um tempo, o robô sai de lado para soltá-la
+  botStuck=(Math.hypot(bot.x-b.x,bot.y-b.y)<42&&Math.abs(b.x-lastBall.x)+Math.abs(b.y-lastBall.y)<1)?botStuck+1:0;
+  lastBall={x:b.x,y:b.y};
+  if(botStuck>30){botStuck=0;botEvade=35}
+  if(botEvade>0){botEvade--;bot.y+=(bot.y>250?-1:1)*Math.max(spd,2);bot.y=Math.max(35,Math.min(465,bot.y));return}
+  let tx=b.x,ty=b.y;
+  if(lvl>=2){
+    const look=lvl>=3?10:5,px=b.x+b.vx*look,py=b.y+b.vy*look;           // onde a bola vai estar
+    const ux=px-15,uy=py-250,ul=Math.sqrt(ux*ux+uy*uy)||1;              // direção do gol da esquerda (onde o robô marca)
+    const sx=Math.max(35,Math.min(765,px+ux/ul*34)),sy=Math.max(35,Math.min(465,py+uy/ul*34)); // ponto atrás da bola
+    if(Math.hypot(bot.x-sx,bot.y-sy)<22){tx=px;ty=py}else{tx=sx;ty=sy}   // chegou atrás da bola: ataca
+  }
+  const dx=tx-bot.x,dy=ty-bot.y,l=Math.sqrt(dx*dx+dy*dy)||1;
+  if(l>spd){bot.x+=dx/l*spd;bot.y+=dy/l*spd}else{bot.x=tx;bot.y=ty}
+  bot.x=Math.max(35,Math.min(765,bot.x));bot.y=Math.max(35,Math.min(465,bot.y));
+}
 function tick(){if(!s||s.ended)return;
-if(solo){const bot=s.p[1],b=s.ball;botTick++;const dx=b.x-bot.x,dy=b.y-bot.y;if(botTick%3===0){bot.x+=Math.sign(dx)*2.25;bot.y+=Math.sign(dy)*2.25;}bot.x=Math.max(35,Math.min(765,bot.x));bot.y=Math.max(35,Math.min(465,bot.y));}
+if(solo)botMove(s.p[1],s.ball);
 let p=s.p[solo?0:(host?0:1)],speed=3.4;if(keys.up)p.y-=speed;if(keys.down)p.y+=speed;if(keys.left)p.x-=speed;if(keys.right)p.x+=speed;p.x=Math.max(35,Math.min(765,p.x));p.y=Math.max(35,Math.min(465,p.y));
 let b=s.ball;b.x+=b.vx;b.y+=b.vy;b.vx*=.985;b.vy*=.985;if(b.y<28||b.y>472)b.vy*=-.9;
-for(let i=0;i<2;i++){let q=s.p[i],dx=b.x-q.x,dy=b.y-q.y,d=Math.hypot(dx,dy);if(d<34&&d>0){b.vx=dx/d*5.5;b.vy=dy/d*5.5;if(Date.now()-(window._lastKick||0)>180){CKRSound?.play('kick');window._lastKick=Date.now()}}}
+{let bi=-1,bd=34;for(let i=0;i<2;i++){const dd=Math.hypot(b.x-s.p[i].x,b.y-s.p[i].y);if(dd<bd&&dd>0){bd=dd;bi=i}} // só quem está mais perto da bola chuta (antes o jogador 2 sempre ganhava a disputa)
+if(bi>=0){const q=s.p[bi];b.vx=(b.x-q.x)/bd*5.5;b.vy=(b.y-q.y)/bd*5.5;if(Date.now()-(window._lastKick||0)>180){CKRSound?.play('kick');window._lastKick=Date.now()}}}
 if(b.x<28){s.score[1]++;CKRSound?.play('goal');resetBall()}if(b.x>772){s.score[0]++;CKRSound?.play('goal');resetBall()}
 if(host){s.time-=1/60;if(s.time<=0)s.ended=true}
 render();if(!solo&&Date.now()-lastSend>90){lastSend=Date.now();if(host)gameSendState(s);else CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:{guestPosition:{...p}}})}
