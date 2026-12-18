@@ -1,0 +1,74 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><meta name="theme-color" content="#101a35"><title>CKR Cobrinha</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none}
+html,body{margin:0;height:100%;background:#0b1024;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.bar{display:flex;gap:8px;align-items:center;width:var(--s)}
+.p{background:#16264f;border:1px solid #3d5a9a;border-radius:12px;padding:7px 12px;font-weight:800;font-size:15px;color:#fff;text-decoration:none}
+.sp{flex:1}
+#wrap{position:relative;width:var(--s);height:var(--s)}
+canvas{width:100%;height:100%;display:block;border-radius:14px;border:3px solid #3d5a9a;background:#a8d86a}
+#ov{position:absolute;inset:0;border-radius:14px;background:#000a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
+#ov h1{margin:0;font-size:30px}#ov button{padding:12px 30px;font-size:20px;font-weight:900;border:0;border-radius:12px;background:#35c24a;color:#fff}
+#pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,56px);gap:6px}
+#pad button{border:0;border-radius:14px;background:#16264f;color:#fff;font-size:24px;border:1px solid #3d5a9a}
+#pad button:active{background:#2f7bff}
+#pad .u{grid-column:2}#pad .l{grid-row:2;grid-column:1}#pad .d{grid-row:2;grid-column:2}#pad .r{grid-row:2;grid-column:3}
+</style></head><body>
+<div class="bar"><a class="p" href="index.html">← Menu</a><span class="p" id="sc">🍎 0</span><span class="p" id="bs">🏆 0</span><span class="sp"></span><button class="p" id="pz">⏸</button></div>
+<div id="wrap"><canvas id="c" width="400" height="400"></canvas>
+<div id="ov"><h1>🐍 CKR Cobrinha</h1><div style="font-size:14px">Coma as maçãs vermelhas e cresça.<br>Deslize o dedo, use os botões ou as setas.</div><button id="go">JOGAR</button></div></div>
+<div id="pad"><button class="u" data-d="u">▲</button><button class="l" data-d="l">◀</button><button class="d" data-d="d">▼</button><button class="r" data-d="r">▶</button></div>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),ctx=cv.getContext('2d'),N=20,C=cv.width/N;
+function size(){document.documentElement.style.setProperty('--s',Math.max(220,Math.min(innerWidth-20,innerHeight-210,560))+'px')}addEventListener('resize',size);size();
+const DIR={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]};
+let snake,dir,queue,apple,score,best=0,alive=false,paused=false,step=.16,acc=0,last=0,anim=0;
+try{best=+localStorage.getItem('ckr_cobra_best')||0}catch(e){}
+$('#bs').textContent='🏆 '+best;
+// som simples (respeita o mesmo botão de som dos outros jogos)
+let ac;function beep(f,d,t){try{if(localStorage.getItem('ckr_som')==='off')return;ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=t||'sine';o.frequency.value=f;g.gain.setValueAtTime(.08,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function newApple(){let p;do{p=[Math.floor(Math.random()*N),Math.floor(Math.random()*N)]}while(snake.some(s=>s[0]===p[0]&&s[1]===p[1]));apple=p}
+function reset(){snake=[[10,10],[9,10],[8,10]];dir='r';queue=[];score=0;step=.16;acc=0;paused=false;$('#pz').textContent='⏸';$('#sc').textContent='🍎 0';newApple()}
+function start(){reset();alive=true;$('#ov').style.display='none';beep(520,.1)}
+function turn(d){if(!alive||paused)return;const q=queue.length?queue[queue.length-1]:dir,a=DIR[q],b=DIR[d];if(a[0]+b[0]===0&&a[1]+b[1]===0||q===d)return;if(queue.length<2)queue.push(d)}
+function tick(){
+  if(queue.length)dir=queue.shift();const v=DIR[dir],h=[snake[0][0]+v[0],snake[0][1]+v[1]];
+  const body=snake.slice(0,-1);
+  if(h[0]<0||h[1]<0||h[0]>=N||h[1]>=N||body.some(s=>s[0]===h[0]&&s[1]===h[1]))return over();
+  snake.unshift(h);
+  if(h[0]===apple[0]&&h[1]===apple[1]){score++;$('#sc').textContent='🍎 '+score;beep(760,.09,'triangle');setTimeout(()=>beep(990,.1,'triangle'),70);anim=1;
+    step=Math.max(.07,.16-Math.floor(score/4)*.012);if(snake.length>=N*N)return over(true);newApple()}else snake.pop()}
+function over(win){alive=false;beep(150,.4,'sawtooth');if(score>best){best=score;try{localStorage.setItem('ckr_cobra_best',best)}catch(e){}$('#bs').textContent='🏆 '+best}
+  $('#ov').innerHTML=`<h1>${win?'🏆 Você venceu!':'💥 Fim de jogo'}</h1><div style="font-size:18px">🍎 ${score} maçãs<br>🏆 Recorde: ${best}</div><button id="go2">JOGAR DE NOVO</button>`;$('#ov').style.display='flex';$('#go2').onclick=start}
+// ---------- desenho ----------
+function drawApple(x,y,t){const cx=x*C+C/2,cy=y*C+C/2+1,r=C*.4*(1+Math.sin(t*4)*.04);
+  ctx.fillStyle='#0003';ctx.beginPath();ctx.ellipse(cx,cy+r*.9,r*.8,r*.25,0,0,7);ctx.fill();
+  const g=ctx.createRadialGradient(cx-r*.35,cy-r*.35,r*.1,cx,cy,r*1.1);g.addColorStop(0,'#ff6a6a');g.addColorStop(.5,'#e01b24');g.addColorStop(1,'#a50f18');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx-r*.28,cy,r*.78,0,7);ctx.arc(cx+r*.28,cy,r*.78,0,7);ctx.fill();
+  ctx.fillStyle='#ffffff66';ctx.beginPath();ctx.ellipse(cx-r*.4,cy-r*.35,r*.2,r*.12,-.6,0,7);ctx.fill();
+  ctx.strokeStyle='#5a3a1a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,cy-r*.6);ctx.quadraticCurveTo(cx+2,cy-r*1.1,cx+r*.2,cy-r*1.2);ctx.stroke();
+  ctx.fillStyle='#3aa83a';ctx.beginPath();ctx.ellipse(cx+r*.5,cy-r*.95,r*.45,r*.22,-.5,0,7);ctx.fill()}
+function drawSnake(){
+  for(let i=snake.length-1;i>=0;i--){const s=snake[i],k=i/snake.length,x=s[0]*C,y=s[1]*C,pad=i===0?1:2+k*2;
+    ctx.fillStyle=i%2?'#2e9e3e':'#35b247';ctx.beginPath();ctx.roundRect(x+pad,y+pad,C-pad*2,C-pad*2,i===0?9:7);ctx.fill()}
+  const h=snake[0],v=DIR[dir],cx=h[0]*C+C/2,cy=h[1]*C+C/2,px=-v[1],py=v[0];
+  for(const sd of[-1,1]){const ex=cx+v[0]*4+px*sd*5,ey=cy+v[1]*4+py*sd*5;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex,ey,3.4,0,7);ctx.fill();ctx.fillStyle='#111';ctx.beginPath();ctx.arc(ex+v[0]*1.2,ey+v[1]*1.2,1.7,0,7);ctx.fill()}
+  ctx.strokeStyle='#e0364f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx+v[0]*9,cy+v[1]*9);ctx.lineTo(cx+v[0]*15,cy+v[1]*15);ctx.stroke()}
+function draw(t){
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){ctx.fillStyle=(x+y)%2?'#a8d86a':'#9bcf5c';ctx.fillRect(x*C,y*C,C,C)}
+  if(snake){drawApple(apple[0],apple[1],t);drawSnake()}}
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(alive&&!paused){acc+=dt;while(acc>=step&&alive){acc-=step;tick()}}draw(now/1000)}
+// ---------- entradas ----------
+addEventListener('keydown',e=>{const m={arrowup:'u',w:'u',arrowdown:'d',s:'d',arrowleft:'l',a:'l',arrowright:'r',d:'r'}[e.key.toLowerCase()];
+  if(m){turn(m);e.preventDefault()}else if(e.key===' '){e.preventDefault();alive?pz():start()}});
+document.querySelectorAll('#pad button').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();turn(b.dataset.d)}));
+let sx=0,sy=0,sw=false;
+document.addEventListener('pointerdown',e=>{if(e.target.closest('button,a'))return;sx=e.clientX;sy=e.clientY;sw=true});
+document.addEventListener('pointermove',e=>{if(!sw)return;const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))>24){turn(Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy>0?'d':'u'));sx=e.clientX;sy=e.clientY}});
+document.addEventListener('pointerup',()=>sw=false);
+function pz(){if(!alive)return;paused=!paused;$('#pz').textContent=paused?'▶':'⏸'}
+$('#pz').onclick=pz;$('#go').onclick=start;document.addEventListener('visibilitychange',()=>{if(document.hidden&&alive&&!paused)pz()});
+reset();alive=false;requestAnimationFrame(frame);
+</script></body></html>
