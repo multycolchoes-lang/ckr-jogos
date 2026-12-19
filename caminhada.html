@@ -22,6 +22,9 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 #jb{position:absolute;display:none;width:110px;height:110px;border-radius:50%;border:3px solid rgba(255,255,255,.6);background:rgba(255,255,255,.12);pointer-events:none}
 #jk{position:absolute;display:none;width:50px;height:50px;border-radius:50%;background:rgba(242,209,46,.85);pointer-events:none}
 @media (max-width:600px){#mm{width:110px;height:110px}#top{font-size:14px;padding:4px 10px}}
+#hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(10,18,24,.78);padding:6px 14px;font-size:18px;font-weight:700;display:none;white-space:nowrap}
+#spd{position:absolute;right:18px;top:56px;font-size:30px;font-weight:700;display:none}
+#bf{right:22px;bottom:228px}
 </style>
 </head>
 <body>
@@ -30,11 +33,13 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   <a id="menu" href="index.html">← Menu</a>
   <canvas id="mm" width="170" height="170"></canvas>
   <div id="jb"></div><div id="jk"></div>
-  <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div>
+  <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div><div class="btn" id="bf">Carro</div>
+  <div id="hint"></div><div id="spd"></div>
   <div id="ov">
     <h1>Maya Fênix: Caminhada</h1>
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
     <p>Setas do teclado também giram a câmera.</p>
+    <p>Chegue perto do carro vermelho e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
     <button id="go">Jogar</button>
   </div>
@@ -156,6 +161,30 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     });
   }
 
+  // ---------- Carro esportivo ----------
+  var carro = new T.Group(), rodas = [], frentes = [], esterco = 0, ch = Math.PI / 2, cs = 0, drv = false;
+  function cp(geo, c, x, y, z) { var m = new T.Mesh(geo, M(c)); m.position.set(x, y, z); carro.add(m); return m; }
+  cp(new T.BoxGeometry(2, .7, 4.4), 0xd22a22, 0, .65, 0);          // carroceria
+  cp(new T.BoxGeometry(1.7, .6, 1.9), 0x1b2530, 0, 1.12, -.3);     // cabine
+  cp(new T.BoxGeometry(.5, .2, .1), 0xfff2b0, -.6, .75, 2.2);      // faróis
+  cp(new T.BoxGeometry(.5, .2, .1), 0xfff2b0, .6, .75, 2.2);
+  var rodaGeo = new T.CylinderGeometry(.4, .4, .3, 12).rotateZ(Math.PI / 2);
+  // cada roda fica num "pivô": a frente gira para os lados, a roda em si gira para rodar
+  [[-1, 1.4, 1], [1, 1.4, 1], [-1, -1.4, 0], [1, -1.4, 0]].forEach(function (w) {
+    var piv = new T.Group(); piv.position.set(w[0], .4, w[1]); carro.add(piv);
+    var r = new T.Mesh(rodaGeo, M(0x111111)); piv.add(r);
+    r.add(new T.Mesh(new T.BoxGeometry(.34, .6, .08), M(0x9a9a9a))); // raio, para ver a roda girando
+    rodas.push(r); if (w[2]) frentes.push(piv);
+  });
+  scene.add(carro); carro.position.set(26, .02, 8); carro.rotation.y = ch;
+  var sombraC = mesh(new T.PlaneGeometry(2.6, 5).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .3 }), 26, .05, 8);
+  function alternarCarro() {
+    if (!started) return;
+    if (drv) { drv = false; pos.set(carro.position.x + Math.cos(ch) * 3, .12, carro.position.z - Math.sin(ch) * 3); cs = 0; esterco = 0; frentes.forEach(function (p) { p.rotation.y = 0; }); }
+    else if (pos.distanceTo(carro.position) < 6.5) drv = true;
+  }
+
   // ---------- Controles ----------
   var keys = {}, yaw = 0, pit = .28, started = false, relogio = 525;
   var joy = { x: 0, y: 0 }, runBtn = false, jumpBtn = false;
@@ -180,7 +209,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       pit = Math.max(.05, Math.min(1.25, pit + e.movementY * .003));
     }
   });
-  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); });
+  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); });
   addEventListener("keyup", function (e) { keys[e.code] = 0; });
 
   // ---------- Toque: esquerda anda, direita gira a câmera ----------
@@ -231,44 +260,66 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   br.addEventListener("touchstart", function (e) { runBtn = true; e.preventDefault(); }, { passive: false });
   br.addEventListener("touchend", function () { runBtn = false; });
   br.addEventListener("touchcancel", function () { runBtn = false; });
+  document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
 
   // empurra a posição para fora dos prédios
   function empurrar(p, r) {
+    var hit = false;
     for (var i = 0; i < B.length; i++) {
       var b = B[i], cx = Math.max(b[0], Math.min(p.x, b[1])), cz = Math.max(b[2], Math.min(p.z, b[3]));
       var dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
-      if (d < r) { if (d > 0) { p.x += dx / d * (r - d); p.z += dz / d * (r - d); } else p.x = b[0] - r; }
+      if (d < r) { hit = true; if (d > 0) { p.x += dx / d * (r - d); p.z += dz / d * (r - d); } else p.x = b[0] - r; }
     }
     p.x = Math.max(-250, Math.min(250, p.x));
     p.z = Math.max(-250, Math.min(250, p.z));
+    return hit;
   }
 
   // ---------- Minimapa ----------
   var mm = document.getElementById("mm").getContext("2d");
   function minimapa() {
-    var S = .55, w = 170;
+    var S = .55, w = 170, px = drv ? carro.position.x : pos.x, pz = drv ? carro.position.z : pos.z;
     mm.fillStyle = "#3c6a44"; mm.fillRect(0, 0, w, w);
     mm.fillStyle = "#d9d4a0";
     for (var i = -3; i <= 3; i++) {
-      mm.fillRect(0, (80 * i - pos.z) * S + w / 2 - 10 * S, w, 20 * S);
-      mm.fillRect((80 * i - pos.x) * S + w / 2 - 10 * S, 0, 20 * S, w);
+      mm.fillRect(0, (80 * i - pz) * S + w / 2 - 10 * S, w, 20 * S);
+      mm.fillRect((80 * i - px) * S + w / 2 - 10 * S, 0, 20 * S, w);
     }
     mm.fillStyle = "#8d8a84";
-    B.forEach(function (b) { mm.fillRect((b[0] - pos.x) * S + w / 2, (b[2] - pos.z) * S + w / 2, (b[1] - b[0]) * S, (b[3] - b[2]) * S); });
-    mm.save(); mm.translate(w / 2, w / 2); mm.rotate(Math.PI - olhar);
+    B.forEach(function (b) { mm.fillRect((b[0] - px) * S + w / 2, (b[2] - pz) * S + w / 2, (b[1] - b[0]) * S, (b[3] - b[2]) * S); });
+    mm.fillStyle = "#d22a22"; mm.fillRect((carro.position.x - px) * S + w / 2 - 3, (carro.position.z - pz) * S + w / 2 - 3, 6, 6);
+    mm.save(); mm.translate(w / 2, w / 2); mm.rotate(Math.PI - (drv ? ch : olhar));
     mm.fillStyle = "#f2d12e"; mm.strokeStyle = "#000";
     mm.beginPath(); mm.moveTo(0, -8); mm.lineTo(6, 6); mm.lineTo(-6, 6); mm.closePath(); mm.fill(); mm.stroke();
     mm.restore();
   }
 
   // ---------- Loop principal ----------
-  var clkEl = document.getElementById("clk"), ultimo = performance.now();
+  var hint = document.getElementById("hint"), spd = document.getElementById("spd"), clkEl = document.getElementById("clk"), ultimo = performance.now();
   function loop(t) {
     requestAnimationFrame(loop);
     var dt = Math.min((t - ultimo) / 1000, .05); ultimo = t;
     if (started) {
       if (keys.ArrowLeft) yaw += 1.8 * dt;
       if (keys.ArrowRight) yaw -= 1.8 * dt;
+      if (drv) {
+        var ac = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - joy.y, dir = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0) - joy.x;
+        ac = Math.max(-1, Math.min(1, ac)); dir = Math.max(-1, Math.min(1, dir));
+        if (ac > .1) cs = Math.min(38, cs + 18 * ac * dt);
+        else if (ac < -.1) cs = Math.max(-9, cs + 24 * ac * dt);
+        else cs *= 1 - .9 * dt;
+        ch += dir * 1.7 * dt * Math.max(-1, Math.min(1, cs / 8));
+        carro.position.x += Math.sin(ch) * cs * dt; carro.position.z += Math.cos(ch) * cs * dt;
+        if (empurrar(carro.position, 2.6)) cs *= .6;
+        esterco += (dir * .5 - esterco) * Math.min(1, dt * 8);
+        frentes.forEach(function (p) { p.rotation.y = esterco; });
+        carro.rotation.y = ch;
+        rodas.forEach(function (r) { r.rotation.x += cs * dt / .4; });
+        var dy = (ch + Math.PI) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        if (Math.abs(cs) > 2) yaw += dy * Math.min(1, dt * 1.8);
+        maya.g.visible = false; sombra.visible = false;
+      } else {
+      maya.g.visible = true; sombra.visible = true;
       var ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + joy.x, iz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - joy.y, vel = 0;
       if (Math.hypot(ix, iz) > .08) {
         var l = Math.hypot(ix, iz), mag = Math.min(1, l); ix /= l; iz /= l;
@@ -285,11 +336,18 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       maya.g.position.copy(pos); maya.g.rotation.y = olhar;
       andar(maya, pos.y > .2 ? 0 : vel, dt);
       sombra.position.set(pos.x, .14, pos.z);
+      }
 
       // câmera em terceira pessoa
-      var dist = 5.2;
-      cam.position.set(pos.x + Math.sin(yaw) * Math.cos(pit) * dist, pos.y + 1.7 + Math.sin(pit) * dist, pos.z + Math.cos(yaw) * Math.cos(pit) * dist);
-      cam.lookAt(pos.x, pos.y + 1.5, pos.z);
+      var f = drv ? carro.position : pos, dist = drv ? 9.5 : 5.2;
+      cam.position.set(f.x + Math.sin(yaw) * Math.cos(pit) * dist, f.y + (drv ? 1.8 : 1.7) + Math.sin(pit) * dist, f.z + Math.cos(yaw) * Math.cos(pit) * dist);
+      cam.lookAt(f.x, f.y + (drv ? 1 : 1.5), f.z);
+      sombraC.position.set(carro.position.x, .05, carro.position.z); sombraC.rotation.y = ch;
+      var perto = !drv && pos.distanceTo(carro.position) < 6.5;
+      hint.style.display = (perto || drv) ? "block" : "none";
+      hint.textContent = drv ? (touch ? "Toque em Carro para sair" : "F  sair do carro") : (touch ? "Toque em Carro para entrar" : "F  entrar no carro");
+      spd.style.display = drv ? "block" : "none";
+      spd.textContent = Math.round(Math.abs(cs) * 3.6) + " km/h";
 
       relogio += dt * .5;
       var hh = Math.floor(relogio / 60) % 24, mi = Math.floor(relogio % 60);
