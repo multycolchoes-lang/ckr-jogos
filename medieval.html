@@ -185,7 +185,7 @@ function openGear(){if(!go)return;paused=true;const pa=$('#pa'),pt=$('#pt'),pw=$
   pw.innerHTML=Object.keys(WP).map(w=>`<button ${P.owned.includes(w)?'':'disabled'} class="${P.wpn===w?'on':''}" onclick="P.wpn='${w}';setWpn(P.m,'${w}');openGear()">${WP[w].n}${P.owned.includes(w)?'':' 🔒'}</button>`).join('')+'<div style="font-size:11px;opacity:.8;margin-top:4px">Pegue armas largadas pelos inimigos para liberar as outras.</div>';$('#panel').style.display='flex'}
 function closeGear(){$('#panel').style.display='none';paused=false}
 $('#pause').onclick=()=>{paused=!paused;$('#pause').textContent=paused?'▶':'⏸'};
-$('#play').onclick=()=>{$('#menu').style.display='none';go=true;U.forEach(spawn);const h=freeH().sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];if(h){h.x=P.x+3;h.z=P.z}};$('#menu').style.display='flex';
+$('#play').onclick=()=>{$('#menu').style.display='none';go=true;yaw=-PI/2;U.forEach(spawn);const h=freeH().sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];if(h){h.x=P.x+3;h.z=P.z}};$('#menu').style.display='flex';
 // ---------- poses ----------
 function pose(u,dt){const m=u.m,rid=!!u.mount;m.position.set(u.x,u.y+(rid?.66:0),u.z);m.rotation.y=u.yaw;
   if(!u.alive){u.fall=Math.min(1.5,u.fall+dt*3.5);m.rotation.x=-u.fall;m.position.y-=u.fall*.25;return}
@@ -215,7 +215,7 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last
   // empurrão entre unidades
   for(let i=0;i<U.length;i++)for(let j=i+1;j<U.length;j++){const a=U[i],b=U[j];if(!a.alive||!b.alive||a.mount||b.mount)continue;const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>.01&&d<.8){const o=(.8-d)/2;a.x-=dx/d*o;a.z-=dz/d*o;b.x+=dx/d*o;b.z+=dz/d*o}}
   // cavalos sem cavaleiro e animação
-  for(const h of HS){if(!h.rider){h.speed*=Math.max(0,1-dt*3);const g=hgt(h.x,h.z);h.y=g}h.ph+=dt*h.speed*1.5;const a=Math.min(1,h.speed/6);h.legs.forEach((L,i)=>{const s=Math.sin(h.ph+(i%2?PI:0)+(i>1?PI/2:0))*.7*a;L.rotation.x=s;L.k.rotation.x=-Math.max(0,s)*.9});
+  for(const h of HS){if(!h.rider){h.speed*=Math.max(0,1-dt*3);const g=hgt(h.x,h.z);h.y=g}h.ph+=dt*h.speed*1.5;const a=Math.min(1,h.speed/6);h.m.legs.forEach((L,i)=>{const s=Math.sin(h.ph+(i%2?PI:0)+(i>1?PI/2:0))*.7*a;L.rotation.x=s;L.k.rotation.x=-Math.max(0,s)*.9});
     h.m.position.set(h.x,h.y,h.z);h.m.rotation.y=h.yaw}
   if(P.mount&&P.mount.speed>8){hoofT-=dt;if(hoofT<=0){hoofT=.22;AU.hoof()}}
   // flechas
