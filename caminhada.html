@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>Maya Fênix: Caminhada pela Cidade</title>
+<title>CKR Caminhada pela Cidade</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
 html,body{height:100%;margin:0;overflow:hidden;background:#0e1a23;color:#f1ece0;font-family:Arial Narrow,Arial,sans-serif}
@@ -36,7 +36,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div><div class="btn" id="bf">Carro</div>
   <div id="hint"></div><div id="spd"></div>
   <div id="ov">
-    <h1>Maya Fênix: Caminhada</h1>
+    <h1>CKR Caminhada</h1>
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
     <p>Setas do teclado também giram a câmera.</p>
     <p>Chegue perto do carro vermelho e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
@@ -91,7 +91,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   }
 
   // ---------- Quarteirões, prédios, palmeiras ----------
-  var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
+  var B = [], C = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
   var wc = document.createElement("canvas"); wc.width = wc.height = 64;
   var wg = wc.getContext("2d");
   wg.fillStyle = "#fff"; wg.fillRect(0, 0, 64, 64); wg.fillStyle = "#5b7d92";
@@ -100,7 +100,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   var cores = [0xd8d2c4, 0xc9d3d8, 0xe3ddd0, 0xb9c4c9, 0xcfc4b5];
   var trunkGeo = new T.CylinderGeometry(.25, .4, 8, 6), crownGeo = new T.SphereGeometry(3, 8, 6);
   function palma(x, z) {
-    var h = rnd(6, 9);
+    var h = rnd(6, 9); C.push([x, z, .45]);
     mesh(trunkGeo, M(0x8a6a48), x, h / 2, z).scale.y = h / 8;
     mesh(crownGeo, M(0x3f8a3c), x, h + .3, z).scale.set(1, .35, 1);
   }
@@ -146,7 +146,58 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     p.L[0].rotation.x = s; p.L[1].rotation.x = -s;
     p.A[0].rotation.x = -s; p.A[1].rotation.x = s;
   }
-  var maya = pessoa(0x5a6340, 0x2a1a14);
+  function menino() {
+    var g = new T.Group(), L = [], A = [];
+    var pele = 0xf0b48c, azul = 0x6cb4e8, bege = 0xd0c0a8, cabelo = 0x3a2a24, branco = 0xf4f4f4, marinho = 0x4b4a78, preto = 0x1e1e22;
+    function parte(pai, geo, c, x, y, z) { var m = new T.Mesh(geo, M(c)); m.position.set(x, y, z); pai.add(m); return m; }
+    function perna(x) {
+      var p = new T.Group(); p.position.set(x, .9, 0); g.add(p);
+      parte(p, new T.CylinderGeometry(.17, .18, .34, 10), bege, 0, -.17, 0);       // bermuda
+      parte(p, new T.CylinderGeometry(.1, .1, .22, 8), pele, 0, -.4, 0);           // coxa
+      parte(p, new T.CylinderGeometry(.125, .125, .1, 10), 0xe6d8c0, 0, -.5, 0);   // faixa no joelho
+      parte(p, new T.CylinderGeometry(.085, .09, .3, 8), pele, 0, -.66, 0);        // canela
+      parte(p, new T.BoxGeometry(.2, .12, .2), branco, 0, -.76, 0);                // cano do tênis
+      parte(p, new T.BoxGeometry(.22, .13, .4), branco, 0, -.83, .07);             // tênis
+      L.push(p);
+    }
+    function braco(x) {
+      var p = new T.Group(); p.position.set(x, 1.5, 0); g.add(p);
+      parte(p, new T.CylinderGeometry(.11, .115, .2, 10), azul, 0, -.1, 0);        // manga
+      parte(p, new T.CylinderGeometry(.075, .07, .4, 8), pele, 0, -.36, 0);        // braço
+      parte(p, new T.CylinderGeometry(.085, .085, .06, 10), preto, 0, -.47, 0);    // relógio
+      parte(p, new T.SphereGeometry(.09, 8, 6), pele, 0, -.58, .01);               // mão
+      A.push(p);
+    }
+    perna(-.15); perna(.15); braco(-.4); braco(.4);
+    parte(g, new T.BoxGeometry(.64, .64, .34), azul, 0, 1.2, 0);                   // camisa polo
+    parte(g, new T.BoxGeometry(.36, .09, .3), 0x5aa3d8, 0, 1.54, 0);               // gola
+    parte(g, new T.BoxGeometry(.05, .2, .02), 0x5aa3d8, 0, 1.43, .175);            // botões
+    parte(g, new T.BoxGeometry(.62, .12, .32), bege, 0, .94, 0);                   // cós da bermuda
+    parte(g, new T.BoxGeometry(.5, .6, .22), marinho, 0, 1.22, -.28);              // mochila
+    parte(g, new T.BoxGeometry(.08, .55, .04), marinho, -.19, 1.28, .19);          // alças
+    parte(g, new T.BoxGeometry(.08, .55, .04), marinho, .19, 1.28, .19);
+    parte(g, new T.CylinderGeometry(.07, .08, .1, 8), pele, 0, 1.62, 0);           // pescoço
+    var cab = new T.Group(); cab.position.y = 1.9; g.add(cab);
+    parte(cab, new T.SphereGeometry(.3, 14, 12), pele, 0, 0, 0);                   // cabeça
+    parte(cab, new T.SphereGeometry(.07, 8, 6), pele, -.3, -.02, 0);               // orelhas
+    parte(cab, new T.SphereGeometry(.07, 8, 6), pele, .3, -.02, 0);
+    [-.11, .11].forEach(function (ex) {
+      parte(cab, new T.SphereGeometry(.065, 10, 8), 0xffffff, ex, .03, .25);       // olhos
+      parte(cab, new T.SphereGeometry(.038, 8, 6), 0x2a1a14, ex, .03, .305);
+      var sb = parte(cab, new T.BoxGeometry(.13, .035, .03), cabelo, ex, .13, .27); // sobrancelhas
+      sb.rotation.z = ex < 0 ? .12 : -.12;
+    });
+    parte(cab, new T.SphereGeometry(.035, 8, 6), 0xe9a47c, 0, -.04, .3);           // nariz
+    parte(cab, new T.BoxGeometry(.1, .02, .02), 0x9a4a3a, 0, -.14, .28);           // sorriso
+    var cb = parte(cab, new T.SphereGeometry(.32, 14, 12), cabelo, 0, .08, -.06); cb.scale.set(1, .85, 1);
+    [[0, .36, .02, 0], [-.14, .33, .1, -.5], [.14, .34, .06, .5], [-.1, .35, -.1, -.4], [.12, .33, -.12, .45], [.02, .3, .2, .9]].forEach(function (s) {
+      var c = parte(cab, new T.ConeGeometry(.075, .22, 6), cabelo, s[0], s[1], s[2]);
+      c.rotation.z = s[3]; if (s[3] == .9) c.rotation.x = 1.1;
+    });
+    g.scale.setScalar(.88); scene.add(g);
+    return { g: g, L: L, A: A, ph: 0 };
+  }
+  var maya = menino();
   var pos = new T.Vector3(26, .12, 13), olhar = 0, vy = 0;
   var sombra = mesh(new T.CircleGeometry(.6, 12).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35 }), 0, .14, 0);
@@ -275,6 +326,24 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     return hit;
   }
 
+  // colisão com círculos (palmeiras) e com o carro
+  function circulos(p, r) {
+    var hit = false;
+    for (var i = 0; i < C.length; i++) {
+      var c = C[i], dx = p.x - c[0], dz = p.z - c[1], d = Math.hypot(dx, dz), m = r + c[2];
+      if (d < m) { hit = true; if (d > 0) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); } else p.x += m; }
+    }
+    return hit;
+  }
+  function carroCol(p, r) {
+    var hit = false, sx = Math.sin(ch), cz = Math.cos(ch);
+    [-1.4, -.47, .47, 1.4].forEach(function (o) {
+      var x = carro.position.x + sx * o, z = carro.position.z + cz * o, dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), m = r + 1.1;
+      if (d < m) { hit = true; if (d > 0) { p.x += dx / d * (m - d); p.z += dz / d * (m - d); } else p.x += m; }
+    });
+    return hit;
+  }
+
   // ---------- Minimapa ----------
   var mm = document.getElementById("mm").getContext("2d");
   function minimapa() {
@@ -310,7 +379,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
         else cs *= 1 - .9 * dt;
         ch += dir * 1.7 * dt * Math.max(-1, Math.min(1, cs / 8));
         carro.position.x += Math.sin(ch) * cs * dt; carro.position.z += Math.cos(ch) * cs * dt;
-        if (empurrar(carro.position, 2.6)) cs *= .6;
+        if (empurrar(carro.position, 2.6) | circulos(carro.position, 2.0)) cs *= .6;
         esterco += (dir * .5 - esterco) * Math.min(1, dt * 8);
         frentes.forEach(function (p) { p.rotation.y = esterco; });
         carro.rotation.y = ch;
@@ -332,9 +401,10 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       if ((keys.Space || jumpBtn) && pos.y <= .13) vy = 7;
       jumpBtn = false;
       vy -= 20 * dt; pos.y = Math.max(.12, pos.y + vy * dt); if (pos.y <= .12) vy = 0;
-      empurrar(pos, .5);
+      empurrar(pos, .5); circulos(pos, .4); carroCol(pos, .4);
       maya.g.position.copy(pos); maya.g.rotation.y = olhar;
       andar(maya, pos.y > .2 ? 0 : vel, dt);
+      if (pos.y > .2) { maya.A[0].rotation.x = maya.A[1].rotation.x = -2.4; maya.L[0].rotation.x = -.6; maya.L[1].rotation.x = .3; }
       sombra.position.set(pos.x, .14, pos.z);
       }
 
