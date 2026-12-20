@@ -1471,6 +1471,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     el.addEventListener("touchstart", function (e) { b[1](); e.preventDefault(); }, { passive: false });
   });
   document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
+  // Botão "← Menu": o controle de toque da tela cancelava o clique do link no celular.
+  // Aqui o toque não sobe para o controle do jogo e o link é aberto direto.
+  var menuEl = document.getElementById("menu");
+  menuEl.addEventListener("touchstart", function (e) { e.stopPropagation(); }, { passive: true });
+  menuEl.addEventListener("touchend", function (e) { e.preventDefault(); e.stopPropagation(); window.location.href = menuEl.getAttribute("href"); }, { passive: false });
 
   // Colisão física simples: prédios (caixas), árvores, postes, pedestres e carro (círculos).
   function empurrar(p, r, ignorarCarro) {
