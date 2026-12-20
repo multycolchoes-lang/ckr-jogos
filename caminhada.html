@@ -49,7 +49,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
     <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece, os postes acendem e os carros acendem os faróis. Ao frear acende o stop vermelho e, ao dar ré, a luz de ré.</p>
-    <p>Roupas do garoto: tecla 1 troca a camisa e tecla 2 coloca ou tira o boné (ou use os botões do canto; com o mouse travado, aperte Esc para liberá-lo).</p>
+    <p>O personagem mantém as cores originais do modelo 3D. Com o mouse travado, aperte Esc para liberá-lo.</p>
     <p>Personagem: 152206.glb</p><div id="pcarga"></div>
     <button id="go">Jogar</button>
   </div>
@@ -603,9 +603,17 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       });
     });
     var roupaCtl = null;
-    if (auto && rig && rig._dom) {
-      try { roupaCtl = vestirModelo(rig._sm, ESQ[arq], rig); }
-      catch (err) { console.warn("Roupas não aplicadas:", err); }
+    if (auto && rig && rig._sm) {
+      // Preserva as cores originais COLOR_0 gravadas no arquivo GLB.
+      // MeshBasicMaterial não escurece o personagem quando o jogo passa para a noite.
+      var materialOriginal = Array.isArray(rig._sm.material) ? rig._sm.material[0] : rig._sm.material;
+      rig._sm.material = new T.MeshBasicMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        side: materialOriginal && materialOriginal.side !== undefined ? materialOriginal.side : T.FrontSide
+      });
+      rig._sm.material.skinning = true;
+      rig._sm.material.needsUpdate = true;
     }
     // Direção da frente do modelo: 0 = anda de frente. Se algum dia ficar de costas, troque por Math.PI.
     model.rotation.y = FRENTE_MODELO;
