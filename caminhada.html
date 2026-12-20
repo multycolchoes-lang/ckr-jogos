@@ -426,10 +426,22 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         cand.push([k, 1 / (Math.pow(d, 5) + .0001)]);
       }
       cand.sort(function (x, y) { return y[1] - x[1]; });
-      dom[i] = seg[cand[0][0]].nome;
-      var tot = 0, m = Math.min(4, cand.length), u;
-      for (u = 0; u < m; u++) tot += cand[u][1];
-      for (u = 0; u < m; u++) { idx[i * 4 + u] = cand[u][0]; wgt[i * 4 + u] = cand[u][1] / tot; }
+      // Evita que vértices da mão recebam influência de ossos distantes do tronco,
+      // o que cria aquelas "ligas"/pontas esticadas entre as mãos e o corpo.
+      // Cada vértice é influenciado apenas pelo osso dominante e por ossos
+      // diretamente ligados a ele (pai ou filho), nunca por membros opostos.
+      var principal = cand[0][0], nomePrincipal = seg[principal].nome;
+      dom[i] = nomePrincipal;
+      var permitidos = [principal];
+      for (var ci = 0; ci < seg.length; ci++) {
+        if (ci === principal) continue;
+        if (seg[ci].pai === nomePrincipal || seg[principal].pai === seg[ci].nome) permitidos.push(ci);
+      }
+      var filtrados = cand.filter(function (item) { return permitidos.indexOf(item[0]) !== -1; });
+      filtrados.sort(function (x, y) { return y[1] - x[1]; });
+      var tot = 0, m = Math.min(2, filtrados.length), u;
+      for (u = 0; u < m; u++) tot += filtrados[u][1];
+      for (u = 0; u < m; u++) { idx[i * 4 + u] = filtrados[u][0]; wgt[i * 4 + u] = filtrados[u][1] / tot; }
     }
     geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(idx, 4));
     geo.setAttribute("skinWeight", new T.Float32BufferAttribute(wgt, 4));
@@ -505,11 +517,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var m = new T.Mesh(new T.SphereGeometry(r, 16, 12), basic(c)); m.scale.set(1, 1, sz); m.position.set(x, y, z); rosto.add(m); return m;
     }
     // olhos azuis: esclera branca, íris azul, pupila preta e um brilhinho
-    var eyeY = .655, hx = E.hx;
+    var eyeY = .655, hx = E.hx; // olhos azuis posicionados na frente do rosto
     [-1, 1].forEach(function (sx) {
       var ex = hx + sx * .088, zs = frente(ex, eyeY, .03, .022) - .004;
-      var esc = esfera(.046, 0xffffff, .36, ex, eyeY, zs); esc.scale.y = 1.08;
-      esfera(.031, COR_OLHO, .30, ex, eyeY - .002, zs + .011);
+      var esc = esfera(.049, 0xffffff, .36, ex, eyeY, zs); esc.scale.y = 1.08;
+      esfera(.033, COR_OLHO, .30, ex, eyeY - .002, zs + .011);
       esfera(.0155, 0x06080c, .30, ex, eyeY - .002, zs + .0155);
       esfera(.0065, 0xffffff, .40, ex + .009, eyeY + .011, zs + .0215);
       var yb = eyeY + .066;
