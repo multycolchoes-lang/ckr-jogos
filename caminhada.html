@@ -430,6 +430,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   }
 
   // ---------- Personagem único: 152206.glb ----------
+  var FRENTE_MODELO = 0;
   var maya = pessoa(0x5a6340, 0x2a1a14);
   maya.model = null;
   var escolhido = 0;
@@ -460,7 +461,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         mat.needsUpdate = true;
       });
     });
-    model.rotation.y = Math.PI;
+    // Direção da frente do modelo: 0 = anda de frente. Se algum dia ficar de costas, troque por Math.PI.
+    model.rotation.y = FRENTE_MODELO;
     model.position.set(0, -bounds.min.y * scale, 0);
     if (!auto) {
       var bone = function (name) {
