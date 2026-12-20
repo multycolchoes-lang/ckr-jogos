@@ -66,9 +66,20 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     cam.updateProjectionMatrix();
   }
   addEventListener("resize", resize); resize();
-  scene.add(new T.HemisphereLight(0xffffff, 0x7f9a86, .95));
-  var sun = new T.DirectionalLight(0xfff0d0, .8);
-  sun.position.set(60, 100, 30); scene.add(sun);
+  // Iluminação equilibrada para manter as cores originais do personagem visíveis.
+  scene.add(new T.AmbientLight(0xffffff, 0.85));
+  scene.add(new T.HemisphereLight(0xffffff, 0xb9ad98, 1.15));
+  var sun = new T.DirectionalLight(0xffffff, 1.25);
+  sun.position.set(-25, 55, 35);
+  scene.add(sun);
+  // Luz de preenchimento geral: reduz áreas muito escuras sem pintar as texturas.
+  var fillLight = new T.DirectionalLight(0xffffff, 0.55);
+  fillLight.position.set(15, 12, -25);
+  scene.add(fillLight);
+  // O renderizador apresenta as texturas GLB no espaço de cor correto.
+  if (T.sRGBEncoding !== undefined) ren.outputEncoding = T.sRGBEncoding;
+  ren.toneMapping = T.NoToneMapping;
+  ren.toneMappingExposure = 1.0;
 
   // ---------- Utilidades ----------
   var matCache = {};
@@ -218,19 +229,17 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       var scale = targetHeight / Math.max(size.y, 0.001);
       model.scale.setScalar(scale);
 
-      // Preserva as texturas e as cores originais; apenas melhora a iluminação.
+      // Mantém as texturas, mapas e cores originais do GLB sem tingi-los.
+      // Desativa sombras próprias excessivas que estavam escurecendo o rosto e a roupa.
       model.traverse(function (o) {
         if (!o.isMesh) return;
-        o.castShadow = true;
-        o.receiveShadow = true;
+        o.castShadow = false;
+        o.receiveShadow = false;
         var mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(function (mat) {
           if (!mat) return;
           if (mat.color) mat.color.set(0xffffff);
-          if (mat.emissive) {
-            mat.emissive.set(0x222222);
-            mat.emissiveIntensity = .18;
-          }
+          // Não alterar emissive/map/baseColor: preservar integralmente a textura GLB.
           mat.needsUpdate = true;
         });
       });
@@ -274,6 +283,10 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 
       scene.remove(maya.g);
       var characterRoot = new T.Group();
+      // Luz suave presa ao personagem, sempre acompanhando sua orientação.
+      var characterFill = new T.PointLight(0xffffff, 1.35, 10, 2);
+      characterFill.position.set(0, 2.0, 2.2);
+      characterRoot.add(characterFill);
       characterRoot.add(model);
       scene.add(characterRoot);
       maya.g = characterRoot;
