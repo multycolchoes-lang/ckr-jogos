@@ -47,6 +47,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
     <p>Setas do teclado também giram a câmera. O personagem 3D 152206.glb precisa estar na mesma pasta deste arquivo.</p>
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
+    <p>Ao entrar no carro toca uma música clássica no rádio; o motor, a derrapagem e o freio também têm som.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
     <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece, os postes acendem e os carros acendem os faróis. Ao frear acende o stop vermelho e, ao dar ré, a luz de ré.</p>
     <p>O personagem mantém as cores originais do modelo 3D. Com o mouse travado, aperte Esc para liberá-lo.</p>
@@ -876,11 +877,120 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       atual.ch = ch; drv = false;
       pos.set(carro.position.x + Math.cos(ch) * 3, .12, carro.position.z - Math.sin(ch) * 3);
       cs = 0; esterco = 0; frentes.forEach(function (p) { p.rotation.y = 0; });
+      som.sair();                                   // som: desliga motor e música
     } else {
       var c = carroPerto();
-      if (c) { usarCarro(c); cs = 0; drv = true; }
+      if (c) { usarCarro(c); cs = 0; drv = true; som.entrar(); }   // som: porta batendo + música clássica
     }
   }
+
+  // ---------- Som (Web Audio, tudo gerado por código, sem arquivos) ----------
+  // Motor com marchas, pneu cantando ao derrapar, chiado de freio e música clássica
+  // (Ode à Alegria, de Beethoven, domínio público) ao entrar no carro.
+  var som = (function () {
+    var ctx = null, mestre, rd, mot, skd, frn, mus, ligado = false, tocando = false, idx = 0, prox = 0;
+    // [nota MIDI, duração em tempos]
+    var MEL = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],
+               [64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
+    var TEMPO = .4;
+    function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+    function alvo(p, v, t) { p.setTargetAtTime(v, ctx.currentTime, t || .06); }
+    function ruidoLoop() { var s = ctx.createBufferSource(); s.buffer = rd; s.loop = true; s.start(); return s; }
+    function init() {
+      if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      ctx = new AC();
+      mestre = ctx.createGain(); mestre.gain.value = .8; mestre.connect(ctx.destination);
+      var len = ctx.sampleRate * 2; rd = ctx.createBuffer(1, len, ctx.sampleRate);
+      var d = rd.getChannelData(0); for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // motor: dente de serra + quadrada uma oitava abaixo, filtradas, com tremor de marcha lenta
+      var mg = ctx.createGain(); mg.gain.value = 0;
+      var mf = ctx.createBiquadFilter(); mf.type = "lowpass"; mf.frequency.value = 500; mf.Q.value = 2;
+      var o1 = ctx.createOscillator(); o1.type = "sawtooth";
+      var o2 = ctx.createOscillator(); o2.type = "square";
+      var g2 = ctx.createGain(); g2.gain.value = .6;
+      var lfo = ctx.createOscillator(); lfo.frequency.value = 23;
+      var lg = ctx.createGain(); lg.gain.value = .03;
+      o1.connect(mf); o2.connect(g2); g2.connect(mf); mf.connect(mg); mg.connect(mestre);
+      lfo.connect(lg); lg.connect(mg.gain);
+      o1.start(); o2.start(); lfo.start();
+      mot = { g: mg, f: mf, o1: o1, o2: o2 };
+      // derrapagem: ruído passa-faixa
+      var sb = ctx.createBiquadFilter(); sb.type = "bandpass"; sb.frequency.value = 1300; sb.Q.value = 1.1;
+      var sg = ctx.createGain(); sg.gain.value = 0;
+      ruidoLoop().connect(sb); sb.connect(sg); sg.connect(mestre);
+      skd = { g: sg, f: sb };
+      // freio: ruído agudo + chiado
+      var fb = ctx.createBiquadFilter(); fb.type = "bandpass"; fb.frequency.value = 3200; fb.Q.value = 5;
+      var fg = ctx.createGain(); fg.gain.value = 0;
+      ruidoLoop().connect(fb); fb.connect(fg); fg.connect(mestre);
+      var sq = ctx.createOscillator(); sq.type = "sine"; sq.frequency.value = 1000;
+      var sqg = ctx.createGain(); sqg.gain.value = 0;
+      sq.connect(sqg); sqg.connect(mestre); sq.start();
+      frn = { g: fg, sq: sq, sqg: sqg };
+      // barramento da música (som de rádio: filtro que corta os agudos)
+      var mb = ctx.createGain(); mb.gain.value = 0;
+      var mfl = ctx.createBiquadFilter(); mfl.type = "lowpass"; mfl.frequency.value = 2600;
+      mb.connect(mfl); mfl.connect(mestre);
+      mus = mb;
+    }
+    function nota(m, t, dur) {
+      var o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+      o.type = "triangle"; o2.type = "square"; o.frequency.value = hz(m); o2.frequency.value = hz(m) * 1.004;
+      g2.gain.value = .12;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .02);
+      g.gain.exponentialRampToValueAtTime(.001, t + dur * .95);
+      o.connect(g); o2.connect(g2); g2.connect(g); g.connect(mus);
+      o.start(t); o2.start(t); o.stop(t + dur); o2.stop(t + dur);
+    }
+    function batida() {                       // porta do carro
+      var s = ctx.createBufferSource(); s.buffer = rd;
+      var f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 220;
+      var g = ctx.createGain(), t = ctx.currentTime;
+      g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .2);
+      s.connect(f); f.connect(g); g.connect(mestre); s.start(t, Math.random()); s.stop(t + .25);
+    }
+    function entrar() {
+      init(); if (!ctx) return;
+      if (ctx.state === "suspended") ctx.resume();
+      batida();
+      ligado = true; tocando = true; idx = 0; prox = ctx.currentTime + .5;
+      alvo(mus.gain, .22, .3);
+    }
+    function sair() {
+      if (!ctx) return;
+      ligado = false; tocando = false; batida();
+      alvo(mus.gain, 0, .15); alvo(mot.g.gain, 0, .1); alvo(skd.g.gain, 0, .05);
+      alvo(frn.g.gain, 0, .05); alvo(frn.sqg.gain, 0, .05);
+    }
+    function atualizar(dt, vel, vmx, ac, dir, frena, esterc) {
+      if (!ctx || !ligado) return;
+      if (tocando) {
+        while (prox < ctx.currentTime + .5) {
+          var n = MEL[idx]; nota(n[0], prox, n[1] * TEMPO); prox += n[1] * TEMPO;
+          if (++idx >= MEL.length) { idx = 0; prox += TEMPO * 2; }
+        }
+      }
+      var av = Math.abs(vel), sp = Math.min(1, av / vmx), G = 5;
+      var g = Math.min(G - 1, Math.floor(sp * G)), fra = sp * G - g;
+      var gas = Math.abs(ac) > .1 ? Math.min(1, Math.abs(ac)) : 0;
+      var rpm = sp < .02 ? .18 + gas * .3 : Math.min(1, .3 + .6 * fra + .1 * gas);
+      var f = (24 + vmx * .45) * (1 + rpm * 2.6);
+      alvo(mot.o1.frequency, f, .05); alvo(mot.o2.frequency, f * .5, .05);
+      alvo(mot.f.frequency, 350 + rpm * 1600 + gas * 400, .05);
+      alvo(mot.g.gain, .10 + .14 * rpm + .06 * gas, .06);
+      // derrapagem: curva forte em alta velocidade, ou arrancada com o pneu patinando
+      var giro = Math.abs(esterc);
+      var der = (av > 14 && giro > .25) ? Math.min(1, (av - 14) / 12) * Math.min(1, (giro - .25) / .2) : 0;
+      var pat = (ac > .9 && av < 7) ? .45 : 0;
+      var fre = (frena && av > 6) ? Math.min(1, av / 22) : 0;
+      var sk = Math.max(der, pat, fre > .7 ? (fre - .7) * 1.2 : 0);
+      alvo(skd.g.gain, sk * .28, .05); alvo(skd.f.frequency, 1100 + av * 12, .1);
+      alvo(frn.g.gain, fre * .09, .05);
+      alvo(frn.sqg.gain, fre * .025, .05); alvo(frn.sq.frequency, 800 + av * 18, .1);
+    }
+    return { init: init, entrar: entrar, sair: sair, atualizar: atualizar };
+  })();
 
   // ---------- Controles ----------
   var keys = {}, yaw = 0, pit = .28, started = false;
@@ -894,6 +1004,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   document.getElementById("go").onclick = function () {
     document.getElementById("ov").style.display = "none";
     started = true;
+    som.init();      // libera o áudio (o navegador exige um clique do usuário)
     trava();
   };
   ren.domElement.addEventListener("click", function () {
@@ -1037,6 +1148,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         var dy = (ch + Math.PI) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         if (Math.abs(cs) > 2) yaw += dy * Math.min(1, dt * 1.8);
         frenando = ac < -.1 && cs > .5; reAtiva = ac < -.1 && cs <= .3;
+        som.atualizar(dt, cs, vmax, ac, dir, frenando, esterco);   // som: motor, derrapagem, freio e música
         var psi = esterco * 2.0; atual.volSpin.rotation.z = -psi; posarMotorista(psi);
         sombra.visible = false;
       } else {
