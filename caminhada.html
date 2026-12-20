@@ -25,6 +25,10 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 #hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(10,18,24,.78);padding:6px 14px;font-size:18px;font-weight:700;display:none;white-space:nowrap}
 #spd{position:absolute;right:18px;top:56px;font-size:30px;font-weight:700;display:none}
 #bf{right:22px;bottom:228px}
+button.pbtn{font:inherit;font-weight:700;font-size:15px;background:rgba(255,255,255,.1);color:#f1ece0;border:2px solid transparent;padding:8px 12px;margin:3px;cursor:pointer}
+button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
+#pcarga{min-height:22px;font-size:15px;color:#f2d12e}
+.ctl{position:absolute;top:100px;right:14px;background:rgba(10,18,24,.78);padding:6px 12px;font-weight:700;font-size:15px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -34,13 +38,16 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   <canvas id="mm" width="170" height="170"></canvas>
   <div id="jb"></div><div id="jk"></div>
   <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div><div class="btn" id="bf">Carro</div>
+  <div class="ctl" id="troca">Trocar personagem (C)</div>
   <div id="hint"></div><div id="spd"></div>
   <div id="ov">
     <h1>Maya Fênix: Caminhada</h1>
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
-    <p>Setas do teclado também giram a câmera. O personagem 3D é carregado de 152206.glb.</p>
+    <p>Setas do teclado também giram a câmera. Os personagens 3D (.glb) precisam estar na mesma pasta deste arquivo.</p>
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
+    <p>Personagem (dá para trocar durante o jogo com a tecla C):</p>
+    <div id="pers"></div><div id="pcarga"></div>
     <button id="go">Jogar</button>
   </div>
 </div>
@@ -193,6 +200,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     // Os valores-base são preservados para respeitar a pose de repouso do modelo.
     if (p.rig) {
       var r = p.rig;
+      if (p.auto) { animarAuto(p, swing, opposite, moving, phase); r = {}; }
       function setBone(bone, axis, amount) {
         if (!bone) return;
         bone.rotation[axis] = (bone.userData.baseRot && bone.userData.baseRot[axis] || 0) + amount;
@@ -232,94 +240,192 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     }
   }
 
-  var maya = pessoa(0x5a6340, 0x2a1a14);
-  maya.model = null;
+  // ---------- Esqueleto automático para modelos 3D sem ossos ----------
+  // Pontos-chave de cada modelo, medidos nas imagens. x positivo = lado direito do personagem.
+  // sh = ombro, el = cotovelo, hd = ponta da mão, hp = quadril, kn = joelho, an = tornozelo, toe = ponta do pé.
+  function espelhar(j) { var o = {}; for (var k in j) o[k] = [-j[k][0], j[k][1]]; return o; }
+  function esp(top, neck, hip, chest, R, L, fixo) { return { top: top, neck: neck, hip: hip, chest: chest, R: R, L: L || espelhar(R), fixo: fixo || "" }; }
+  var ESQ = {
+    "152206.glb": esp(.50, .23, -.07, .11,
+      { sh: [.115, .19], el: [.136, .03], hd: [.15, -.16], hp: [.055, -.07], kn: [.065, -.32], an: [.085, -.44], toe: [.10, -.49] },
+      { sh: [-.115, .19], el: [-.103, .03], hd: [-.14, -.15], hp: [-.055, -.07], kn: [-.058, -.32], an: [-.09, -.44], toe: [-.10, -.49] }),
+    "152272.glb": esp(.47, .19, -.10, .10,
+      { sh: [.115, .15], el: [.135, -.03], hd: [.125, -.17], hp: [.05, -.10], kn: [.06, -.28], an: [.075, -.42], toe: [.095, -.465] }),
+    "152275.glb": esp(.46, .20, -.10, .10,
+      { sh: [.105, .14], el: [.118, -.03], hd: [.13, -.17], hp: [.055, -.10], kn: [.065, -.28], an: [.078, -.42], toe: [.095, -.46] }),
+    "152277.glb": esp(.475, .20, -.10, .10,
+      { sh: [.115, .14], el: [.155, .03], hd: [.09, -.03], hp: [.055, -.10], kn: [.072, -.28], an: [.065, -.43], toe: [.085, -.465] },
+      { sh: [-.11, .14], el: [-.125, -.03], hd: [-.135, -.17], hp: [-.055, -.10], kn: [-.085, -.28], an: [-.147, -.43], toe: [-.16, -.465] }, "R")
+  };
 
-  // Carrega o GLB rigado. O arquivo contém os ossos, mas não traz clipes
-  // de animação prontos; os movimentos são aplicados diretamente aos ossos.
-  if (T.GLTFLoader) {
-    var gltfLoader = new T.GLTFLoader();
-    gltfLoader.load("152206.glb", function (gltf) {
-      var model = gltf.scene;
-      model.updateMatrixWorld(true);
-
-      var bounds = new T.Box3().setFromObject(model);
-      var size = new T.Vector3();
-      bounds.getSize(size);
-      var targetHeight = 2.35;
-      var scale = targetHeight / Math.max(size.y, 0.001);
-      model.scale.setScalar(scale);
-
-      // Mantém as texturas, mapas e cores originais do GLB sem tingi-los.
-      // Desativa sombras próprias excessivas que estavam escurecendo o rosto e a roupa.
-      model.traverse(function (o) {
-        if (!o.isMesh) return;
-        o.castShadow = false;
-        o.receiveShadow = false;
-        var mats = Array.isArray(o.material) ? o.material : [o.material];
-        mats.forEach(function (mat) {
-          if (!mat) return;
-          if (mat.color) mat.color.set(0xffffff);
-          // Usa a própria textura original como preenchimento noturno, sem mudar seus tons.
-          if (mat.map && mat.emissive) {
-            mat.emissive.set(0xffffff);
-            mat.emissiveMap = mat.map;
-            mat.emissiveIntensity = 0;
-            personagemMateriais.push(mat);
-          }
-          mat.needsUpdate = true;
-        });
-      });
-
-      // Corrige a orientação frontal usada na versão anterior.
-      model.rotation.y = Math.PI;
-      model.position.set(0, -bounds.min.y * scale, 0);
-      maya.modelBaseY = model.position.y;
-
-      function bone(name) {
-        var found = model.getObjectByName(name);
-        if (found && found.isBone) {
-          found.userData.baseRot = {
-            x: found.rotation.x,
-            y: found.rotation.y,
-            z: found.rotation.z
-          };
-          return found;
-        }
-        console.warn("Osso não encontrado no GLB:", name);
-        return null;
+  // Cria os ossos (com os mesmos nomes usados pelo jogo), calcula os pesos de cada vértice
+  // pela distância aos ossos e troca a malha comum por uma malha com esqueleto.
+  function autoRig(malha, E) {
+    var geo = malha.geometry, P = geo.attributes.position, n = P.count;
+    var seg = [];
+    function V(p, z) { return new T.Vector3(p[0], p[1], z || 0); }
+    function c(y) { return new T.Vector3(0, y, 0); }
+    seg.push({ nome: "Root", pai: null, a: c(E.hip), b: c(E.hip + .07), r: .11 });
+    seg.push({ nome: "Spine", pai: "Root", a: c(E.hip + .07), b: c(E.chest), r: .11 });
+    seg.push({ nome: "Chest", pai: "Spine", a: c(E.chest), b: c(E.neck), r: .14 });
+    seg.push({ nome: "Neck", pai: "Chest", a: c(E.neck), b: c(E.neck + .04), r: .05 });
+    seg.push({ nome: "Head", pai: "Neck", a: c(E.neck + .04), b: c(E.top - .12), r: .20 });
+    ["L", "R"].forEach(function (s) {
+      var j = E[s];
+      seg.push({ nome: "UpperArm_" + s, pai: "Chest", a: V(j.sh), b: V(j.el), r: .04, lado: s });
+      seg.push({ nome: "Forearm_" + s, pai: "UpperArm_" + s, a: V(j.el), b: V(j.hd), r: .035, lado: s });
+      seg.push({ nome: "Thigh_" + s, pai: "Root", a: V(j.hp), b: V(j.kn), r: .065, lado: s });
+      seg.push({ nome: "Shin_" + s, pai: "Thigh_" + s, a: V(j.kn), b: V(j.an), r: .045, lado: s });
+      seg.push({ nome: "Foot_" + s, pai: "Shin_" + s, a: V(j.an), b: V(j.toe, -.09), r: .055, lado: s });
+    });
+    var bones = [], porNome = {};
+    seg.forEach(function (s) {
+      var b = new T.Bone(); b.name = s.nome;
+      if (s.pai) { b.position.copy(s.a).sub(porNome[s.pai].userData.a); porNome[s.pai].add(b); } else b.position.copy(s.a);
+      b.userData.a = s.a; b.userData.baseRot = { x: 0, y: 0, z: 0 };
+      bones.push(b); porNome[s.nome] = b;
+    });
+    var idx = new Uint16Array(n * 4), wgt = new Float32Array(n * 4);
+    var v = new T.Vector3(), ab = new T.Vector3(), ap = new T.Vector3(), q = new T.Vector3();
+    for (var i = 0; i < n; i++) {
+      v.fromBufferAttribute(P, i);
+      var cand = [];
+      for (var k = 0; k < seg.length; k++) {
+        var s = seg[k];
+        if (s.lado === "R" && v.x < -.03) continue;       // braço/perna direita não puxa o lado esquerdo
+        if (s.lado === "L" && v.x > .03) continue;
+        ab.subVectors(s.b, s.a); ap.subVectors(v, s.a);
+        var t = Math.max(0, Math.min(1, ap.dot(ab) / (ab.lengthSq() || 1)));
+        q.copy(ab).multiplyScalar(t).add(s.a);
+        var d = v.distanceTo(q) / s.r;
+        cand.push([k, 1 / (Math.pow(d, 5) + .0001)]);
       }
+      cand.sort(function (x, y) { return y[1] - x[1]; });
+      var tot = 0, m = Math.min(4, cand.length), u;
+      for (u = 0; u < m; u++) tot += cand[u][1];
+      for (u = 0; u < m; u++) { idx[i * 4 + u] = cand[u][0]; wgt[i * 4 + u] = cand[u][1] / tot; }
+    }
+    geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(idx, 4));
+    geo.setAttribute("skinWeight", new T.Float32BufferAttribute(wgt, 4));
+    var sm = new T.SkinnedMesh(geo, malha.material);
+    sm.name = malha.name; sm.frustumCulled = false;
+    sm.position.copy(malha.position); sm.quaternion.copy(malha.quaternion); sm.scale.copy(malha.scale);
+    sm.add(bones[0]);
+    var pai = malha.parent; pai.add(sm); pai.remove(malha);
+    sm.updateMatrixWorld(true);
+    sm.bind(new T.Skeleton(bones));
+    (Array.isArray(sm.material) ? sm.material : [sm.material]).forEach(function (mt) { mt.skinning = true; mt.needsUpdate = true; });
+    return {
+      root: porNome.Root, spine: porNome.Spine, chest: porNome.Chest, neck: porNome.Neck, head: porNome.Head,
+      upperArmL: porNome.UpperArm_L, forearmL: porNome.Forearm_L, upperArmR: porNome.UpperArm_R, forearmR: porNome.Forearm_R,
+      thighL: porNome.Thigh_L, shinL: porNome.Shin_L, footL: porNome.Foot_L,
+      thighR: porNome.Thigh_R, shinR: porNome.Shin_R, footR: porNome.Foot_R, _sm: sm
+    };
+  }
 
-      maya.rig = {
-        root: bone("Root"),
-        spine: bone("Spine"),
-        chest: bone("Chest"),
-        neck: bone("Neck"),
-        head: bone("Head"),
-        upperArmL: bone("UpperArm_L"),
-        forearmL: bone("Forearm_L"),
-        upperArmR: bone("UpperArm_R"),
-        forearmR: bone("Forearm_R"),
-        thighL: bone("Thigh_L"),
-        shinL: bone("Shin_L"),
-        footL: bone("Foot_L"),
-        thighR: bone("Thigh_R"),
-        shinR: bone("Shin_R"),
-        footR: bone("Foot_R")
+  // Caminhada para personagens com esqueleto automático (rotação positiva em x = para frente).
+  function animarAuto(p, swing, opposite, moving, phase) {
+    var r = p.rig, fx = p.fixo;
+    var tL = swing * .5, tR = opposite * .5;
+    var kL = Math.max(0, -swing) * .7, kR = Math.max(0, -opposite) * .7;
+    r.thighL.rotation.x = tL; r.thighR.rotation.x = tR;
+    r.shinL.rotation.x = -kL; r.shinR.rotation.x = -kR;
+    r.footL.rotation.x = -(tL - kL) * .5; r.footR.rotation.x = -(tR - kR) * .5;
+    var aL = opposite * .32 * (fx === "L" ? .2 : 1), aR = swing * .32 * (fx === "R" ? .2 : 1);
+    r.upperArmL.rotation.x = aL; r.upperArmR.rotation.x = aR;
+    r.forearmL.rotation.x = fx === "L" ? 0 : .12 + Math.max(0, aL) * .6;
+    r.forearmR.rotation.x = fx === "R" ? 0 : .12 + Math.max(0, aR) * .6;
+    r.spine.rotation.x = Math.abs(swing) * .03;
+    r.chest.rotation.z = Math.sin(phase * 2) * .015 * moving;
+    r.head.rotation.z = Math.sin(phase) * .02 * moving;
+  }
+
+  // ---------- Personagens (arquivos .glb na mesma pasta do jogo) ----------
+  var maya = pessoa(0x5a6340, 0x2a1a14);   // boneco de código, usado só até o modelo 3D carregar
+  maya.model = null;
+  var PERSONAGENS = [
+    { nome: "Menino de polo", arq: "152206.glb" },
+    { nome: "Menino CKR", arq: "152272.glb" },
+    { nome: "Menina com laço", arq: "152275.glb" },
+    { nome: "Menina de cabelo longo", arq: "152277.glb" }
+  ];
+  var cacheP = {}, escolhido = 0;
+  try { var salvo = parseInt(localStorage.getItem("ckr_personagem"), 10); if (salvo >= 0 && salvo < PERSONAGENS.length) escolhido = salvo; } catch (e) {}
+
+  // Prepara um modelo carregado: esqueleto (do arquivo ou automático), tamanho, cores originais e orientação.
+  function prepararModelo(model, arq) {
+    var rig = null, auto = false, th = model.getObjectByName("Thigh_L");
+    model.updateMatrixWorld(true);
+    if (!(th && th.isBone) && ESQ[arq]) {                      // sem ossos no arquivo: cria o esqueleto
+      var alvo = null;
+      model.traverse(function (o) { if (o.isMesh && !o.isSkinnedMesh && !alvo) alvo = o; });
+      if (alvo) { rig = autoRig(alvo, ESQ[arq]); auto = true; }
+    }
+    model.updateMatrixWorld(true);
+    var bounds = new T.Box3().setFromObject(model), size = new T.Vector3();
+    bounds.getSize(size);
+    var scale = 2.35 / Math.max(size.y, 0.001);
+    model.scale.setScalar(scale);
+    // Mantém as texturas e cores originais; a própria textura serve de preenchimento à noite.
+    model.traverse(function (o) {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(function (mat) {
+        if (!mat) return;
+        if (mat.color) mat.color.set(0xffffff);
+        if (mat.map && mat.emissive) {
+          mat.emissive.set(0xffffff); mat.emissiveMap = mat.map; mat.emissiveIntensity = 0;
+          personagemMateriais.push(mat);
+        }
+        mat.needsUpdate = true;
+      });
+    });
+    model.rotation.y = Math.PI;
+    model.position.set(0, -bounds.min.y * scale, 0);
+    if (!auto) {                                               // esqueleto que já veio no arquivo
+      var bone = function (name) {
+        var f = model.getObjectByName(name);
+        if (f && f.isBone) { f.userData.baseRot = { x: f.rotation.x, y: f.rotation.y, z: f.rotation.z }; return f; }
+        console.warn("Osso não encontrado no GLB:", name); return null;
       };
-
-      scene.remove(maya.g);
-      var characterRoot = new T.Group();
-      characterRoot.add(model);
-      scene.add(characterRoot);
-      maya.g = characterRoot;
-      maya.model = model;
-      maya.L = [];
-      maya.A = [];
+      rig = { root: bone("Root"), spine: bone("Spine"), chest: bone("Chest"), neck: bone("Neck"), head: bone("Head"),
+        upperArmL: bone("UpperArm_L"), forearmL: bone("Forearm_L"), upperArmR: bone("UpperArm_R"), forearmR: bone("Forearm_R"),
+        thighL: bone("Thigh_L"), shinL: bone("Shin_L"), footL: bone("Foot_L"),
+        thighR: bone("Thigh_R"), shinR: bone("Shin_R"), footR: bone("Foot_R") };
+    }
+    var raiz = new T.Group(); raiz.add(model); raiz.visible = false; scene.add(raiz);
+    return { root: raiz, model: model, rig: rig, base: model.position.y, auto: auto, fixo: ESQ[arq] ? ESQ[arq].fixo : "" };
+  }
+  function aplicar(d) {
+    if (maya.g && maya.g !== d.root) maya.g.visible = false;
+    maya.g = d.root; maya.model = d.model; maya.modelBaseY = d.base; maya.rig = d.rig;
+    maya.auto = d.auto; maya.fixo = d.fixo; maya.L = []; maya.A = [];
+    maya.g.visible = true;
+  }
+  function carregarPersonagem(i) {
+    escolhido = i; marcarBotoes();
+    try { localStorage.setItem("ckr_personagem", String(i)); } catch (e) {}
+    if (cacheP[i]) { aplicar(cacheP[i]); return; }
+    if (!T.GLTFLoader) return;
+    var info = PERSONAGENS[i], aviso = document.getElementById("pcarga");
+    if (aviso) aviso.textContent = "Carregando " + info.nome + "...";
+    new T.GLTFLoader().load(info.arq, function (gltf) {
+      var d = prepararModelo(gltf.scene, info.arq); cacheP[i] = d;
+      if (escolhido === i) { aplicar(d); if (aviso) aviso.textContent = ""; }
     }, undefined, function (err) {
-      console.error("Não foi possível carregar 152206.glb. Verifique se o GLB está na mesma pasta do HTML.", err);
+      console.error("Não foi possível carregar " + info.arq + ". Verifique se está na mesma pasta do HTML.", err);
+      if (aviso && escolhido === i) aviso.textContent = "Não achei " + info.arq + ". Coloque o arquivo na mesma pasta do jogo.";
     });
   }
+  function proximoPersonagem() { carregarPersonagem((escolhido + 1) % PERSONAGENS.length); }
+  var persEl = document.getElementById("pers");
+  PERSONAGENS.forEach(function (p, i) {
+    var b = document.createElement("button"); b.className = "pbtn"; b.textContent = p.nome;
+    b.onclick = function () { carregarPersonagem(i); }; persEl.appendChild(b);
+  });
+  function marcarBotoes() { [].forEach.call(persEl.children, function (b, i) { b.className = "pbtn" + (i === escolhido ? " sel" : ""); }); }
+  carregarPersonagem(escolhido);
   var pos = new T.Vector3(26, .12, 13), olhar = 0, vy = 0;
   var sombra = mesh(new T.CircleGeometry(.6, 12).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35 }), 0, .14, 0);
@@ -460,13 +566,13 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       pit = Math.max(.05, Math.min(1.25, pit + e.movementY * .003));
     }
   });
-  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); });
+  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); if (e.code == "KeyC" && !e.repeat && started) proximoPersonagem(); });
   addEventListener("keyup", function (e) { keys[e.code] = 0; });
 
   // ---------- Toque: esquerda anda, direita gira a câmera ----------
   var jb = document.getElementById("jb"), jk = document.getElementById("jk");
   var tj = null, tl = null, jo = { x: 0, y: 0 }, lp = { x: 0, y: 0 }, RAIO = 55;
-  function ehBotao(el) { return el.classList && el.classList.contains("btn"); }
+  function ehBotao(el) { return el.classList && (el.classList.contains("btn") || el.classList.contains("ctl")); }
   st.addEventListener("touchstart", function (e) {
     if (!started) return;
     for (var i = 0; i < e.changedTouches.length; i++) {
@@ -512,6 +618,9 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   br.addEventListener("touchend", function () { runBtn = false; });
   br.addEventListener("touchcancel", function () { runBtn = false; });
   document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
+  var trocaEl = document.getElementById("troca");
+  trocaEl.addEventListener("click", proximoPersonagem);
+  trocaEl.addEventListener("touchstart", function (e) { proximoPersonagem(); e.preventDefault(); }, { passive: false });
 
   // Colisão física simples: prédios (caixas), árvores, pedestres e carro (círculos).
   function empurrar(p, r, ignorarCarro) {
