@@ -67,13 +67,13 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   }
   addEventListener("resize", resize); resize();
   // Iluminação equilibrada para manter as cores originais do personagem visíveis.
-  scene.add(new T.AmbientLight(0xffffff, 0.85));
-  scene.add(new T.HemisphereLight(0xffffff, 0xb9ad98, 1.15));
-  var sun = new T.DirectionalLight(0xffffff, 1.25);
+  scene.add(new T.AmbientLight(0xffffff, 0.48));
+  scene.add(new T.HemisphereLight(0xffffff, 0x766b5d, 0.62));
+  var sun = new T.DirectionalLight(0xffffff, 0.78);
   sun.position.set(-25, 55, 35);
   scene.add(sun);
   // Luz de preenchimento geral: reduz áreas muito escuras sem pintar as texturas.
-  var fillLight = new T.DirectionalLight(0xffffff, 0.55);
+  var fillLight = new T.DirectionalLight(0xffffff, 0.22);
   fillLight.position.set(15, 12, -25);
   scene.add(fillLight);
   // O renderizador apresenta as texturas GLB no espaço de cor correto.
@@ -104,6 +104,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 
   // ---------- Quarteirões, prédios, palmeiras ----------
   var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
+  var O = []; // obstáculos circulares: árvores, pedestres e carro
   var wc = document.createElement("canvas"); wc.width = wc.height = 64;
   var wg = wc.getContext("2d");
   wg.fillStyle = "#fff"; wg.fillRect(0, 0, 64, 64); wg.fillStyle = "#5b7d92";
@@ -112,6 +113,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   var cores = [0xd8d2c4, 0xc9d3d8, 0xe3ddd0, 0xb9c4c9, 0xcfc4b5];
   var trunkGeo = new T.CylinderGeometry(.25, .4, 8, 6), crownGeo = new T.SphereGeometry(3, 8, 6);
   function palma(x, z) {
+    O.push({ x: x, z: z, r: 1.05, kind: "tree" });
     var h = rnd(6, 9);
     mesh(trunkGeo, M(0x8a6a48), x, h / 2, z).scale.y = h / 8;
     mesh(crownGeo, M(0x3f8a3c), x, h + .3, z).scale.set(1, .35, 1);
@@ -178,14 +180,14 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       }
 
       // Pernas: balanço alternado a partir do quadril.
-      setBone(r.thighL, "x", swing * .48);
-      setBone(r.thighR, "x", opposite * .48);
+      setBone(r.thighL, "x", swing * .58);
+      setBone(r.thighR, "x", opposite * .58);
 
       // Joelhos dobram suavemente quando a perna recolhe.
-      var kneeL = Math.max(0, -swing) * moving;
-      var kneeR = Math.max(0, -opposite) * moving;
-      setBone(r.shinL, "x", kneeL * .48);
-      setBone(r.shinR, "x", kneeR * .48);
+      var kneeL = Math.pow(Math.max(0, -swing), 1.25) * moving;
+      var kneeR = Math.pow(Math.max(0, -opposite), 1.25) * moving;
+      setBone(r.shinL, "x", kneeL * .34);
+      setBone(r.shinR, "x", kneeR * .34);
 
       // Pés compensam a perna para evitar que apontem excessivamente para baixo.
       setBone(r.footL, "x", -swing * .16 - kneeL * .12);
@@ -283,10 +285,6 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 
       scene.remove(maya.g);
       var characterRoot = new T.Group();
-      // Luz suave presa ao personagem, sempre acompanhando sua orientação.
-      var characterFill = new T.PointLight(0xffffff, 1.35, 10, 2);
-      characterFill.position.set(0, 2.0, 2.2);
-      characterRoot.add(characterFill);
       characterRoot.add(model);
       scene.add(characterRoot);
       maya.g = characterRoot;
@@ -412,13 +410,28 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   br.addEventListener("touchcancel", function () { runBtn = false; });
   document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
 
-  // empurra a posição para fora dos prédios
-  function empurrar(p, r) {
+  // Colisão física simples: prédios (caixas), árvores, pedestres e carro (círculos).
+  function empurrar(p, r, ignorarCarro) {
     var hit = false;
     for (var i = 0; i < B.length; i++) {
       var b = B[i], cx = Math.max(b[0], Math.min(p.x, b[1])), cz = Math.max(b[2], Math.min(p.z, b[3]));
       var dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
-      if (d < r) { hit = true; if (d > 0) { p.x += dx / d * (r - d); p.z += dz / d * (r - d); } else p.x = b[0] - r; }
+      if (d < r) { hit = true; if (d > 0.0001) { p.x += dx / d * (r - d); p.z += dz / d * (r - d); } else p.x = b[0] - r; }
+    }
+    for (var j = 0; j < O.length; j++) {
+      var ob = O[j], ox = p.x - ob.x, oz = p.z - ob.z, od = Math.hypot(ox, oz), minD = r + ob.r;
+      if (od < minD) { hit = true; if (od < 0.0001) { ox = 1; oz = 0; od = 1; } p.x += ox / od * (minD - od); p.z += oz / od * (minD - od); }
+    }
+    // Evita atravessar outros personagens.
+    if (typeof npcs !== "undefined") npcs.forEach(function(n) {
+      if (p.owner === n) return;
+      var dx = p.x - n.x, dz = p.z - n.z, d = Math.hypot(dx, dz), minD = r + 0.48;
+      if (d < minD) { hit = true; if (d < 0.0001) { dx = 1; d = 1; } p.x += dx / d * (minD - d); p.z += dz / d * (minD - d); }
+    });
+    // Colisão com o carro parado ou em movimento.
+    if (!ignorarCarro && typeof carro !== "undefined" && !drv) {
+      var cx = p.x - carro.position.x, cz = p.z - carro.position.z, cd = Math.hypot(cx, cz), cm = r + 2.15;
+      if (cd < cm) { hit = true; if (cd < 0.0001) { cx = 1; cd = 1; } p.x += cx / cd * (cm - cd); p.z += cz / cd * (cm - cd); }
     }
     p.x = Math.max(-250, Math.min(250, p.x));
     p.z = Math.max(-250, Math.min(250, p.z));
@@ -506,6 +519,10 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     npcs.forEach(function (n) {
       n.x += n.dir * 1.4 * dt;
       if (n.x > n.max || n.x < n.min) n.dir *= -1;
+      var npcPos = { x: n.x, z: n.z, owner: n };
+      // NPCs também respeitam obstáculos; se bloqueados, invertem a direção.
+      if (empurrar(npcPos, .42, true)) n.dir *= -1;
+      n.x = npcPos.x; n.z = npcPos.z;
       n.p.g.position.set(n.x, .12, n.z);
       n.p.g.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       andar(n.p, 1.4, dt);
