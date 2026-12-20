@@ -426,22 +426,12 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         cand.push([k, 1 / (Math.pow(d, 5) + .0001)]);
       }
       cand.sort(function (x, y) { return y[1] - x[1]; });
-      // Evita que vértices da mão recebam influência de ossos distantes do tronco,
-      // o que cria aquelas "ligas"/pontas esticadas entre as mãos e o corpo.
-      // Cada vértice é influenciado apenas pelo osso dominante e por ossos
-      // diretamente ligados a ele (pai ou filho), nunca por membros opostos.
-      var principal = cand[0][0], nomePrincipal = seg[principal].nome;
-      dom[i] = nomePrincipal;
-      var permitidos = [principal];
-      for (var ci = 0; ci < seg.length; ci++) {
-        if (ci === principal) continue;
-        if (seg[ci].pai === nomePrincipal || seg[principal].pai === seg[ci].nome) permitidos.push(ci);
-      }
-      var filtrados = cand.filter(function (item) { return permitidos.indexOf(item[0]) !== -1; });
-      filtrados.sort(function (x, y) { return y[1] - x[1]; });
-      var tot = 0, m = Math.min(2, filtrados.length), u;
-      for (u = 0; u < m; u++) tot += filtrados[u][1];
-      for (u = 0; u < m; u++) { idx[i * 4 + u] = filtrados[u][0]; wgt[i * 4 + u] = filtrados[u][1] / tot; }
+      // Um único osso por vértice: evita mistura de pesos entre mão, braço e tronco,
+      // que pode formar pontas/fitas compridas durante a animação.
+      var principal = cand[0][0];
+      dom[i] = seg[principal].nome;
+      idx[i * 4] = principal;
+      wgt[i * 4] = 1.0;
     }
     geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(idx, 4));
     geo.setAttribute("skinWeight", new T.Float32BufferAttribute(wgt, 4));
@@ -459,6 +449,37 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       thighL: porNome.Thigh_L, shinL: porNome.Shin_L, footL: porNome.Foot_L,
       thighR: porNome.Thigh_R, shinR: porNome.Shin_R, footR: porNome.Foot_R, _sm: sm, _dom: dom
     };
+  }
+
+  // Olhos presos à malha principal (não dependem do osso da cabeça), sempre visíveis de frente.
+  function adicionarOlhosAzuis(sm, E) {
+    var P = sm.geometry.attributes.position, n = P.count;
+    var grupo = new T.Group();
+    sm.add(grupo);
+    function material(c) {
+      return new T.MeshBasicMaterial({ color: c, side: T.DoubleSide, depthTest: false, depthWrite: false });
+    }
+    var branco = material(0xffffff), azul = material(0x168cff), preto = material(0x05070d), brilho = material(0xffffff);
+    function bola(rx, ry, rz, x, y, z, mat, ordem) {
+      var m = new T.Mesh(new T.SphereGeometry(1, 20, 14), mat);
+      m.scale.set(rx, ry, rz); m.position.set(x, y, z); m.renderOrder = ordem;
+      grupo.add(m); return m;
+    }
+    var yOlho = 0.70, centroX = E.hx || -0.03;
+    [-1, 1].forEach(function (lado) {
+      var x = centroX + lado * 0.083, zFrente = -Infinity;
+      for (var i = 0; i < n; i++) {
+        var px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+        if (Math.abs(px - x) < 0.045 && Math.abs(py - yOlho) < 0.055 && pz > zFrente) zFrente = pz;
+      }
+      // A frente do personagem é +Z. Se a janela não encontrar vértices, usa a frente da cabeça.
+      if (!isFinite(zFrente)) zFrente = E.hz + 0.20;
+      var z = zFrente + 0.012;
+      bola(0.047, 0.050, 0.020, x, yOlho, z, branco, 30);
+      bola(0.030, 0.034, 0.012, x + 0.002, yOlho - 0.001, z + 0.019, azul, 31);
+      bola(0.014, 0.019, 0.008, x + 0.004, yOlho - 0.002, z + 0.030, preto, 32);
+      bola(0.0065, 0.008, 0.004, x + 0.012, yOlho + 0.010, z + 0.037, brilho, 33);
+    });
   }
 
   // ---------- Roupas do garoto: pele clara, camisa (troca), calça comprida, tênis, olhos azuis e boné ----------
@@ -595,6 +616,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       model.traverse(function (o) { if (o.isMesh && !o.isSkinnedMesh && !alvo) alvo = o; });
       if (alvo) { rig = autoRig(alvo, ESQ[arq]); auto = true; }
     }
+    if (auto && rig && rig._sm) adicionarOlhosAzuis(rig._sm, ESQ[arq]);
     model.updateMatrixWorld(true);
     var bounds = new T.Box3().setFromObject(model), size = new T.Vector3();
     bounds.getSize(size);
