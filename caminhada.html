@@ -413,8 +413,25 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     });
     var idx = new Uint16Array(n * 4), wgt = new Float32Array(n * 4), dom = new Array(n);
     var v = new T.Vector3(), ab = new T.Vector3(), ap = new T.Vector3(), q = new T.Vector3();
+    // Zona lateral dos braços: tudo que está para fora do corpo (do quadril para o lado) e abaixo da manga
+    // pertence ao braço, mesmo que o osso da coxa esteja mais perto. É isso que impede os dedos e a mão
+    // de serem puxados pelo quadril (a "ligação" esticada entre a mão e a lateral do corpo).
+    // Se a mão ainda colar no corpo, diminua LIM_BRACO (ex.: .24). Se o short ficar preso no braço, aumente (ex.: .28).
+    var LIM_BRACO = .255, CENTRO_X = -.01, segIdx = {};
+    seg.forEach(function (sg, ks) { segIdx[sg.nome] = ks; });
     for (var i = 0; i < n; i++) {
       v.fromBufferAttribute(P, i);
+      var lado0 = null;
+      if (v.y < .15 && v.y > -.5) {
+        if (v.x - CENTRO_X > LIM_BRACO) lado0 = "L"; else if (v.x - CENTRO_X < -LIM_BRACO) lado0 = "R";
+      }
+      if (lado0) {
+        var cotY = E[lado0].el[1], wF = Math.max(0, Math.min(1, (cotY + .05 - v.y) / .10));   // abaixo do cotovelo = antebraço/mão
+        idx[i * 4] = segIdx["Forearm_" + lado0]; wgt[i * 4] = wF;
+        idx[i * 4 + 1] = segIdx["UpperArm_" + lado0]; wgt[i * 4 + 1] = 1 - wF;
+        dom[i] = (wF >= .5 ? "Forearm_" : "UpperArm_") + lado0;
+        continue;
+      }
       var cand = [];
       for (var k = 0; k < seg.length; k++) {
         var s = seg[k];
@@ -444,6 +461,25 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       for (u = 0; u < m; u++) tot += filtrados[u][1];
       for (u = 0; u < m; u++) { idx[i * 4 + u] = filtrados[u][0]; wgt[i * 4 + u] = filtrados[u][1] / tot; }
     }
+    // Remove as "ligações" entre mãos/braços e o corpo: triângulos cujos vértices pertencem
+    // ao mesmo tempo a um braço (UpperArm/Forearm) e a quadril, perna ou cintura (Root/Thigh/Shin/Foot/Spine).
+    // Eles são a membrana esticada que aparece quando o braço balança. O ombro (UpperArm + Chest) é mantido.
+    (function () {
+      var ind = geo.index ? geo.index.array : null, total = ind ? ind.length : n, out = [], t;
+      function grupo(d) {
+        var p = d.split("_")[0];
+        if (p === "UpperArm" || p === "Forearm") return 1;
+        if (p === "Root" || p === "Thigh" || p === "Shin" || p === "Foot" || p === "Spine") return 2;
+        return 0;
+      }
+      for (t = 0; t < total; t += 3) {
+        var a = ind ? ind[t] : t, b = ind ? ind[t + 1] : t + 1, c = ind ? ind[t + 2] : t + 2;
+        var ga = grupo(dom[a]), gb = grupo(dom[b]), gc = grupo(dom[c]);
+        if ((ga === 1 || gb === 1 || gc === 1) && (ga === 2 || gb === 2 || gc === 2)) continue;
+        out.push(a, b, c);
+      }
+      geo.setIndex(new T.BufferAttribute(n > 65535 ? new Uint32Array(out) : new Uint16Array(out), 1));
+    })();
     geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(idx, 4));
     geo.setAttribute("skinWeight", new T.Float32BufferAttribute(wgt, 4));
     var sm = new T.SkinnedMesh(geo, malha.material);
