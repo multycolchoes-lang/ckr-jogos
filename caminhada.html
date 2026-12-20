@@ -25,6 +25,8 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 #hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(10,18,24,.78);padding:6px 14px;font-size:18px;font-weight:700;display:none;white-space:nowrap}
 #spd{position:absolute;right:18px;top:56px;font-size:30px;font-weight:700;display:none}
 #bf{right:22px;bottom:228px}
+#roupa{position:absolute;top:100px;right:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.rb{background:rgba(10,18,24,.78);padding:6px 12px;font-weight:700;font-size:15px;cursor:pointer;border-left:4px solid #f2d12e;-webkit-user-select:none;user-select:none}
 button.pbtn{font:inherit;font-weight:700;font-size:15px;background:rgba(255,255,255,.1);color:#f1ece0;border:2px solid transparent;padding:8px 12px;margin:3px;cursor:pointer}
 button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 #pcarga{min-height:22px;font-size:15px;color:#f2d12e}
@@ -39,6 +41,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   <div id="jb"></div><div id="jk"></div>
   <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div><div class="btn" id="bf">Carro</div>
   <div id="hint"></div><div id="spd"></div>
+  <div id="roupa" style="display:none"><div class="rb" id="rc"></div><div class="rb" id="rbn"></div></div>
   <div id="ov">
     <h1>Maya Fênix: Caminhada</h1>
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
@@ -46,6 +49,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
     <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece e os postes acendem.</p>
+    <p>Roupas do garoto: tecla 1 troca a camisa e tecla 2 coloca ou tira o boné (ou use os botões do canto; com o mouse travado, aperte Esc para liberá-lo).</p>
     <p>Personagem: 152206.glb</p><div id="pcarga"></div>
     <button id="go">Jogar</button>
   </div>
@@ -374,7 +378,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       b.userData.a = s.a; b.userData.baseRot = { x: 0, y: 0, z: 0 };
       bones.push(b); porNome[s.nome] = b;
     });
-    var idx = new Uint16Array(n * 4), wgt = new Float32Array(n * 4);
+    var idx = new Uint16Array(n * 4), wgt = new Float32Array(n * 4), dom = new Array(n);
     var v = new T.Vector3(), ab = new T.Vector3(), ap = new T.Vector3(), q = new T.Vector3();
     for (var i = 0; i < n; i++) {
       v.fromBufferAttribute(P, i);
@@ -390,6 +394,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         cand.push([k, 1 / (Math.pow(d, 5) + .0001)]);
       }
       cand.sort(function (x, y) { return y[1] - x[1]; });
+      dom[i] = seg[cand[0][0]].nome;
       var tot = 0, m = Math.min(4, cand.length), u;
       for (u = 0; u < m; u++) tot += cand[u][1];
       for (u = 0; u < m; u++) { idx[i * 4 + u] = cand[u][0]; wgt[i * 4 + u] = cand[u][1] / tot; }
@@ -408,7 +413,128 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       root: porNome.Root, spine: porNome.Spine, chest: porNome.Chest, neck: porNome.Neck, head: porNome.Head,
       upperArmL: porNome.UpperArm_L, forearmL: porNome.Forearm_L, upperArmR: porNome.UpperArm_R, forearmR: porNome.Forearm_R,
       thighL: porNome.Thigh_L, shinL: porNome.Shin_L, footL: porNome.Foot_L,
-      thighR: porNome.Thigh_R, shinR: porNome.Shin_R, footR: porNome.Foot_R, _sm: sm
+      thighR: porNome.Thigh_R, shinR: porNome.Shin_R, footR: porNome.Foot_R, _sm: sm, _dom: dom
+    };
+  }
+
+  // ---------- Roupas do garoto: pele clara, camisa (troca), calça comprida, tênis e boné ----------
+  // A roupa é pintada nos vértices da própria malha (acompanha o corpo e a animação) conforme o osso
+  // que domina cada vértice; rosto e boné são peças extras presas ao osso da cabeça.
+  var CAMISAS = [
+    { nome: "vermelha", cor: 0xc8372d, longa: false, bone: 0x1d2a44 },
+    { nome: "branca", cor: 0xf0f0f0, longa: false, bone: 0x1f3b73 },
+    { nome: "azul-marinho, manga longa", cor: 0x24407a, longa: true, bone: 0xf2f2f2 },
+    { nome: "amarela", cor: 0xf2c230, longa: false, bone: 0x222222 },
+    { nome: "verde", cor: 0x2f9a55, longa: false, bone: 0xf2c230 },
+    { nome: "moletom cinza, manga longa", cor: 0x7f858d, longa: true, bone: 0xc8372d }
+  ];
+  var COR_PELE = 0xe4b090, COR_CABELO = 0x3b2616, COR_CALCA = 0x2b4a82, COR_TENIS = 0xf2f2f2, COR_SOLA = 0x353a42;
+  function vestirModelo(sm, E, rig) {
+    var geo = sm.geometry, P = geo.attributes.position, n = P.count, dom = rig._dom, i, k;
+    var minY = 9, zPe = 0, nPe = 0;
+    for (i = 0; i < n; i++) {
+      var yy = P.getY(i); if (yy < minY) minY = yy;
+      if (dom[i].indexOf("Foot") === 0) { zPe += P.getZ(i); nPe++; }
+    }
+    var fs = (nPe && zPe / nPe > .003) ? 1 : -1;      // lado (z) para onde o modelo olha
+    var capY = E.top - .075, shoeTop = E.R.an[1] + .05, soleTop = minY + .016;
+    var cls = new Uint8Array(n), lado = new Uint8Array(n);
+    // classes: 0 pele, 1 cabelo, 2 camisa, 3 braço, 4 calça, 5 tênis, 6 sola
+    for (i = 0; i < n; i++) {
+      var d = dom[i], pre = d.split("_")[0], y = P.getY(i), z = P.getZ(i) * fs * -1, c = 0;
+      // z > 0 aqui significa "atrás da cabeça"
+      if (pre === "Thigh" || pre === "Shin" || pre === "Foot") c = y < soleTop ? 6 : (y < shoeTop ? 5 : 4);
+      else if (pre === "Root") c = y < E.hip + .03 ? 4 : 2;
+      else if (pre === "Spine" || pre === "Chest") c = 2;
+      else if (pre === "UpperArm" || pre === "Forearm") { c = 3; lado[i] = d.slice(-1) === "R" ? 1 : 0; }
+      else if (pre === "Head") c = (y > E.top - .095 || (z > 0 && y > E.top - .14)) ? 1 : 0;
+      cls[i] = c;
+    }
+    var curtaY = [], longaY = [];
+    ["L", "R"].forEach(function (sd, q) {
+      var j = E[sd];
+      curtaY[q] = j.el[1] + (j.sh[1] - j.el[1]) * .4;     // manga curta termina no meio do braço
+      longaY[q] = j.hd[1] + .06;                           // manga longa termina no pulso
+    });
+
+    // medidas do rosto, tiradas dos próprios vértices da cabeça
+    function ext(y, tol, x0, x1, dir) {
+      var m = -9;
+      for (k = 0; k < n; k++) {
+        var yk = P.getY(k);
+        if (yk < E.neck + .03 || Math.abs(yk - y) > tol) continue;
+        var ax = Math.abs(P.getX(k));
+        if (ax < x0 || ax > x1) continue;
+        var zz = P.getZ(k) * dir; if (zz > m) m = zz;
+      }
+      return m === -9 ? dir * .07 : m * dir;
+    }
+    function larg(y, tol) {
+      var m = 0;
+      for (k = 0; k < n; k++) {
+        var yk = P.getY(k);
+        if (yk < E.neck + .03 || Math.abs(yk - y) > tol) continue;
+        var ax = Math.abs(P.getX(k)); if (ax > m) m = ax;
+      }
+      return m || .07;
+    }
+    var cabeca = rig.head, ha = cabeca.userData.a;
+    var rosto = new T.Group(), capG = new T.Group();
+    rosto.position.set(-ha.x, -ha.y, -ha.z); capG.position.set(-ha.x, -ha.y, -ha.z);   // filhos usam coordenadas do modelo
+    cabeca.add(rosto); cabeca.add(capG);
+
+    // olhos, sobrancelhas e boca
+    var eyeY = E.top - .11, mouthY = E.top - .165;
+    var zOlho = ext(eyeY, .012, .02, .05, fs) - fs * .003;
+    [-1, 1].forEach(function (sx) {
+      var olho = new T.Mesh(new T.SphereGeometry(.0115, 10, 8), PH({ color: 0x1a1a24 }));
+      olho.scale.z = .5; olho.position.set(sx * .032, eyeY, zOlho); rosto.add(olho);
+      var sob = new T.Mesh(new T.BoxGeometry(.026, .0045, .004), PH({ color: COR_CABELO }));
+      sob.position.set(sx * .032, eyeY + .022, zOlho); sob.rotation.z = -sx * .1; rosto.add(sob);
+    });
+    var boca = new T.Mesh(new T.BoxGeometry(.03, .0045, .004), PH({ color: 0xb0524c }));
+    boca.position.set(0, mouthY, ext(mouthY, .012, 0, .015, fs) - fs * .003); rosto.add(boca);
+
+    // boné: cúpula + aba + botão
+    var capMat = PH({ color: CAMISAS[0].bone });
+    var zF = ext(capY, .012, 0, .06, fs), zB = ext(capY, .012, 0, .06, -fs), hw = larg(capY, .012);
+    var zc = (zF + zB) / 2;
+    var dome = new T.Mesh(new T.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
+    dome.scale.set(hw + .007, (E.top - capY) + .01, Math.abs(zB - zF) / 2 + .007);
+    dome.position.set(0, capY, zc); capG.add(dome);
+    var aba = new T.Mesh(new T.SphereGeometry(1, 16, 6), capMat);
+    aba.scale.set(hw * .95, .0045, .08);
+    aba.position.set(0, capY - .003, zF + fs * .045); aba.rotation.x = fs * .12; capG.add(aba);
+    var botao = new T.Mesh(new T.SphereGeometry(.008, 8, 6), capMat);
+    botao.position.set(0, E.top + .006, zc); capG.add(botao);
+
+    // pinta os vértices conforme a camisa escolhida
+    var cor = new Float32Array(n * 3);
+    geo.setAttribute("color", new T.BufferAttribute(cor, 3));
+    var est = { ic: 0, bone: true };
+    function rgb(h) { var c = new T.Color(h); return [c.r, c.g, c.b]; }
+    function pintar() {
+      var cm = CAMISAS[est.ic];
+      var tab = [rgb(COR_PELE), rgb(COR_CABELO), rgb(cm.cor), null, rgb(COR_CALCA), rgb(COR_TENIS), rgb(COR_SOLA)];
+      for (var q = 0; q < n; q++) {
+        var c = cls[q], t;
+        if (c === 3) t = P.getY(q) > (cm.longa ? longaY[lado[q]] : curtaY[lado[q]]) ? tab[2] : tab[0];
+        else t = tab[c];
+        cor[q * 3] = t[0]; cor[q * 3 + 1] = t[1]; cor[q * 3 + 2] = t[2];
+      }
+      geo.attributes.color.needsUpdate = true;
+      capMat.color.setHex(cm.bone);
+    }
+    var orig = Array.isArray(sm.material) ? sm.material[0] : sm.material;
+    var mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0, emissive: 0x0b0d12, side: (orig && orig.side) || T.FrontSide });
+    mat.skinning = true;
+    sm.material = mat;
+    pintar();
+    return {
+      camisa: function (dir) { est.ic = (est.ic + (dir || 1) + CAMISAS.length) % CAMISAS.length; pintar(); },
+      nomeCamisa: function () { return CAMISAS[est.ic].nome; },
+      alternarBone: function () { est.bone = !est.bone; capG.visible = est.bone; },
+      boneLigado: function () { return est.bone; }
     };
   }
 
@@ -434,6 +560,16 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   var maya = pessoa(0x5a6340, 0x2a1a14);
   maya.model = null;
   var escolhido = 0;
+  var roupaMaya = null;
+  function atualizarBotoesRoupa() {
+    var box = document.getElementById("roupa");
+    if (!roupaMaya) { box.style.display = "none"; return; }
+    box.style.display = "flex";
+    document.getElementById("rc").textContent = "Camisa: " + roupaMaya.nomeCamisa() + (touch ? "" : "  [1]");
+    document.getElementById("rbn").textContent = "Boné: " + (roupaMaya.boneLigado() ? "sim" : "não") + (touch ? "" : "  [2]");
+  }
+  function proximaCamisa() { if (roupaMaya) { roupaMaya.camisa(1); atualizarBotoesRoupa(); } }
+  function alternarBone() { if (roupaMaya) { roupaMaya.alternarBone(); atualizarBotoesRoupa(); } }
   function prepararModelo(model, arq) {
     var rig = null, auto = false, th = model.getObjectByName("Thigh_L");
     model.updateMatrixWorld(true);
@@ -461,6 +597,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         mat.needsUpdate = true;
       });
     });
+    var roupaCtl = null;
+    if (auto && rig && rig._dom) {
+      try { roupaCtl = vestirModelo(rig._sm, ESQ[arq], rig); }
+      catch (err) { console.warn("Roupas não aplicadas:", err); }
+    }
     // Direção da frente do modelo: 0 = anda de frente. Se algum dia ficar de costas, troque por Math.PI.
     model.rotation.y = FRENTE_MODELO;
     model.position.set(0, -bounds.min.y * scale, 0);
@@ -476,7 +617,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         thighR: bone("Thigh_R"), shinR: bone("Shin_R"), footR: bone("Foot_R") };
     }
     var raiz = new T.Group(); raiz.add(model); raiz.visible = false; scene.add(raiz);
-    return { root: raiz, model: model, rig: rig, base: model.position.y, auto: auto, fixo: "" };
+    return { root: raiz, model: model, rig: rig, base: model.position.y, auto: auto, fixo: "", roupa: roupaCtl };
   }
   function carregarPersonagem() {
     var aviso = document.getElementById("pcarga");
@@ -487,6 +628,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       maya.g = d.root; maya.model = d.model; maya.modelBaseY = d.base; maya.rig = d.rig;
       maya.auto = d.auto; maya.fixo = d.fixo; maya.L = []; maya.A = [];
       maya.g.visible = true;
+      roupaMaya = d.roupa; atualizarBotoesRoupa();
       if (aviso) aviso.textContent = "";
     }, undefined, function (err) {
       console.error("Não foi possível carregar 152206.glb. Verifique se está na mesma pasta do HTML.", err);
@@ -634,13 +776,13 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       pit = Math.max(.05, Math.min(1.25, pit + e.movementY * .003));
     }
   });
-  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); });
+  addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); if (e.code == "Digit1" && !e.repeat) proximaCamisa(); if (e.code == "Digit2" && !e.repeat) alternarBone(); });
   addEventListener("keyup", function (e) { keys[e.code] = 0; });
 
   // ---------- Toque: esquerda anda, direita gira a câmera ----------
   var jb = document.getElementById("jb"), jk = document.getElementById("jk");
   var tj = null, tl = null, jo = { x: 0, y: 0 }, lp = { x: 0, y: 0 }, RAIO = 55;
-  function ehBotao(el) { return el.classList && (el.classList.contains("btn") || el.classList.contains("ctl")); }
+  function ehBotao(el) { return el.classList && (el.classList.contains("btn") || el.classList.contains("ctl") || el.classList.contains("rb")); }
   st.addEventListener("touchstart", function (e) {
     if (!started) return;
     for (var i = 0; i < e.changedTouches.length; i++) {
@@ -685,6 +827,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   br.addEventListener("touchstart", function (e) { runBtn = true; e.preventDefault(); }, { passive: false });
   br.addEventListener("touchend", function () { runBtn = false; });
   br.addEventListener("touchcancel", function () { runBtn = false; });
+  [["rc", proximaCamisa], ["rbn", alternarBone]].forEach(function (b) {
+    var el = document.getElementById(b[0]);
+    el.addEventListener("click", b[1]);
+    el.addEventListener("touchstart", function (e) { b[1](); e.preventDefault(); }, { passive: false });
+  });
   document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
 
   // Colisão física simples: prédios (caixas), árvores, postes, pedestres e carro (círculos).
