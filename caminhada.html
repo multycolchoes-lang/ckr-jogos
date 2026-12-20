@@ -82,18 +82,29 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   var fillLight = new T.DirectionalLight(0xffffff, 0.22);
   fillLight.position.set(15, 12, -25);
   scene.add(fillLight);
-  var corDia = new T.Color(0x9fd0ee), corNoite = new T.Color(0x081321);
-  var fogDia = new T.Color(0x9fd0ee), fogNoite = new T.Color(0x101b2b);
+  // Luz quente que acompanha o jogador à noite (ajuda a enxergar de perto).
+  var luzJogador = new T.PointLight(0xffe2a8, 0, 34, 1.4);
+  scene.add(luzJogador);
+  var noite = 0;
+  var posteBulbMat = null, posteGlowMat = null;
+  var corDia = new T.Color(0x9fd0ee), corNoite = new T.Color(0x0c1a2e);
+  var fogDia = new T.Color(0x9fd0ee), fogNoite = new T.Color(0x16253a);
+  var bulbDia = new T.Color(0xcfc9b0), bulbNoite = new T.Color(0xfff0b8);
   function atualizarLuz(hora) {
     // Amanhecer às 6h e anoitecer às 18h, com transição gradual.
     var daylight = Math.max(0, Math.sin((hora - 6) / 12 * Math.PI));
     daylight = daylight * daylight * (3 - 2 * daylight);
-    ambient.intensity = 0.32 + daylight * 0.16;
-    hemi.intensity = 0.40 + daylight * 0.22;
-    sun.intensity = 0.07 + daylight * 0.71;
-    fillLight.intensity = 0.12 + daylight * 0.10;
+    noite = 1 - daylight;
+    ambient.intensity = 0.40 + daylight * 0.08;
+    hemi.intensity = 0.50 + daylight * 0.12;
+    sun.intensity = 0.10 + daylight * 0.68;
+    fillLight.intensity = 0.14 + daylight * 0.08;
     scene.background.copy(corNoite).lerp(corDia, daylight);
     scene.fog.color.copy(fogNoite).lerp(fogDia, daylight);
+    luzJogador.intensity = noite * 0.9;
+    // Lâmpadas dos postes acendem ao anoitecer.
+    if (posteBulbMat) posteBulbMat.color.copy(bulbDia).lerp(bulbNoite, noite);
+    if (posteGlowMat) { posteGlowMat.opacity = noite * 0.55; posteGlowMat.visible = noite > 0.02; }
     // O mapa de cor original do GLB recebe um leve preenchimento próprio à noite.
     if (personagemMateriais.length) personagemMateriais.forEach(function(mat) {
       if (mat.emissiveMap) mat.emissiveIntensity = (1 - daylight) * 0.28;
@@ -128,7 +139,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 
   // ---------- Quarteirões, prédios, palmeiras ----------
   var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
-  var O = []; // obstáculos circulares: árvores, pedestres e carro
+  var O = []; // obstáculos circulares: árvores, postes, pedestres e carro
   var wc = document.createElement("canvas"); wc.width = wc.height = 64;
   var wg = wc.getContext("2d");
   wg.fillStyle = "#fff"; wg.fillRect(0, 0, 64, 64); wg.fillStyle = "#5b7d92";
@@ -156,6 +167,59 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       B.push([cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2]);
     });
   }
+
+  // ---------- Postes de luz nas ruas ----------
+  // Um poste a cada 20 unidades, nos dois lados de cada rua, fora dos cruzamentos.
+  // Usa InstancedMesh (poucos desenhos na GPU). À noite as lâmpadas acendem e deixam um círculo de luz no chão.
+  (function () {
+    var lista = [], OFF = 11.2;
+    for (var k = -3; k <= 3; k++) for (var s = -1; s <= 1; s += 2) for (var x = -300; x <= 300; x += 20) {
+      var m = ((x % 80) + 80) % 80;
+      if (m === 0) continue; // não coloca poste dentro do cruzamento
+      lista.push([x, 80 * k + s * OFF, 0, -s]);   // rua que corre no eixo X
+      lista.push([80 * k + s * OFF, x, -s, 0]);   // rua que corre no eixo Z
+    }
+    var N = lista.length;
+    var poleGeo = new T.CylinderGeometry(.14, .2, 8, 6).translate(0, 4, 0);
+    var armGeo = new T.BoxGeometry(.16, .16, 2.3).translate(0, 0, 1.15);
+    var bulbGeo = new T.SphereGeometry(.36, 8, 6);
+    var glowGeo = new T.PlaneGeometry(22, 22).rotateX(-Math.PI / 2);
+
+    var gc = document.createElement("canvas"); gc.width = gc.height = 64;
+    var gg = gc.getContext("2d"), grad = gg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,215,130,1)");
+    grad.addColorStop(.45, "rgba(255,190,100,.45)");
+    grad.addColorStop(1, "rgba(255,170,80,0)");
+    gg.fillStyle = grad; gg.fillRect(0, 0, 64, 64);
+
+    var poleMat = new T.MeshLambertMaterial({ color: 0x3a3f45 });
+    posteBulbMat = new T.MeshBasicMaterial({ color: 0xcfc9b0 });
+    posteGlowMat = new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(gc), transparent: true, opacity: 0, depthWrite: false,
+      blending: T.AdditiveBlending, visible: false
+    });
+
+    var poles = new T.InstancedMesh(poleGeo, poleMat, N);
+    var arms = new T.InstancedMesh(armGeo, poleMat, N);
+    var bulbs = new T.InstancedMesh(bulbGeo, posteBulbMat, N);
+    var glows = new T.InstancedMesh(glowGeo, posteGlowMat, N);
+    var d = new T.Object3D();
+    for (var n = 0; n < N; n++) {
+      var p = lista[n], px = p[0], pz = p[1], dx = p[2], dz = p[3];
+      d.rotation.set(0, 0, 0); d.position.set(px, 0, pz); d.updateMatrix(); poles.setMatrixAt(n, d.matrix);
+      d.rotation.set(0, Math.atan2(dx, dz), 0); d.position.set(px, 7.9, pz); d.updateMatrix(); arms.setMatrixAt(n, d.matrix);
+      var lx = px + dx * 2.2, lz = pz + dz * 2.2;
+      d.rotation.set(0, 0, 0); d.position.set(lx, 7.8, lz); d.updateMatrix(); bulbs.setMatrixAt(n, d.matrix);
+      d.position.set(lx, .13, lz); d.updateMatrix(); glows.setMatrixAt(n, d.matrix);
+      O.push({ x: px, z: pz, r: .35, kind: "poste" });
+    }
+    [poles, arms, bulbs, glows].forEach(function (im) {
+      im.instanceMatrix.needsUpdate = true;
+      im.frustumCulled = false;
+      scene.add(im);
+    });
+    glows.renderOrder = 2;
+  })();
 
   // ---------- Personagem (Maya e pedestres) ----------
   function pessoa(jaqueta, cabelo) {
@@ -586,11 +650,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   br.addEventListener("touchend", function () { runBtn = false; });
   br.addEventListener("touchcancel", function () { runBtn = false; });
   document.getElementById("bf").addEventListener("touchstart", function (e) { alternarCarro(); e.preventDefault(); }, { passive: false });
-  var trocaEl = document.getElementById("troca");
-  trocaEl.addEventListener("click", proximoPersonagem);
-  trocaEl.addEventListener("touchstart", function (e) { proximoPersonagem(); e.preventDefault(); }, { passive: false });
 
-  // Colisão física simples: prédios (caixas), árvores, pedestres e carro (círculos).
+  // Colisão física simples: prédios (caixas), árvores, postes, pedestres e carro (círculos).
   function empurrar(p, r, ignorarCarro) {
     var hit = false;
     for (var i = 0; i < B.length; i++) {
@@ -686,6 +747,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var f = drv ? carro.position : pos, dist = drv ? 9.5 : 5.2;
       cam.position.set(f.x + Math.sin(yaw) * Math.cos(pit) * dist, f.y + (drv ? 1.8 : 1.7) + Math.sin(pit) * dist, f.z + Math.cos(yaw) * Math.cos(pit) * dist);
       cam.lookAt(f.x, f.y + (drv ? 1 : 1.5), f.z);
+      luzJogador.position.set(f.x, f.y + 6, f.z);
       var perto = drv ? null : carroPerto();
       hint.style.display = (perto || drv) ? "block" : "none";
       if (drv) hint.textContent = touch ? "Toque em Carro para sair" : "F  sair do " + atual.nome;
