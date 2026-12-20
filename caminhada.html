@@ -143,43 +143,135 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
   }
   function andar(p, vel, dt) {
     p.ph += vel * dt * 1.5;
-    var s = Math.sin(p.ph) * Math.min(1, vel / 3) * .8;
-    // Personagens procedurais (pedestres) movimentam pernas e braços.
+    var moving = Math.min(1, vel / 8.5);
+    var phase = p.ph;
+    var swing = Math.sin(phase) * moving;
+    var opposite = Math.sin(phase + Math.PI) * moving;
+
+    // Personagens pedestres criados por código continuam com animação simples.
     if (p.L && p.L.length >= 2) {
-      p.L[0].rotation.x = s; p.L[1].rotation.x = -s;
-      p.A[0].rotation.x = -s; p.A[1].rotation.x = s;
+      var s = swing * .8;
+      p.L[0].rotation.x = s;
+      p.L[1].rotation.x = -s;
+      p.A[0].rotation.x = -s;
+      p.A[1].rotation.x = s;
     }
-    // O GLB enviado é uma malha estática, então recebe balanço corporal
-    // suave durante a caminhada; não possui esqueleto/animações internas.
-    if (p.model) {
-      // Mantém a altura-base calculada pelo Box3; a animação só soma um pequeno balanço.
-      p.model.position.y = (p.modelBaseY || 0) + Math.abs(s) * .045;
-      p.model.rotation.z = -s * .035;
+
+    // O menino usa os ossos reais do esqueleto incluído no GLB.
+    // Os valores-base são preservados para respeitar a pose de repouso do modelo.
+    if (p.rig) {
+      var r = p.rig;
+      function setBone(bone, axis, amount) {
+        if (!bone) return;
+        bone.rotation[axis] = (bone.userData.baseRot && bone.userData.baseRot[axis] || 0) + amount;
+      }
+
+      // Pernas: balanço alternado a partir do quadril.
+      setBone(r.thighL, "x", swing * .48);
+      setBone(r.thighR, "x", opposite * .48);
+
+      // Joelhos dobram suavemente quando a perna recolhe.
+      var kneeL = Math.max(0, -swing) * moving;
+      var kneeR = Math.max(0, -opposite) * moving;
+      setBone(r.shinL, "x", kneeL * .48);
+      setBone(r.shinR, "x", kneeR * .48);
+
+      // Pés compensam a perna para evitar que apontem excessivamente para baixo.
+      setBone(r.footL, "x", -swing * .16 - kneeL * .12);
+      setBone(r.footR, "x", -opposite * .16 - kneeR * .12);
+
+      // Braços balançam em oposição às pernas, com leve flexão dos cotovelos.
+      setBone(r.upperArmL, "x", opposite * .34);
+      setBone(r.upperArmR, "x", swing * .34);
+      setBone(r.forearmL, "x", -.10 + Math.max(0, swing) * .16);
+      setBone(r.forearmR, "x", -.10 + Math.max(0, opposite) * .16);
+
+      // Tronco, pescoço e cabeça recebem movimentos discretos.
+      setBone(r.spine, "x", Math.abs(swing) * .025);
+      setBone(r.chest, "z", Math.sin(phase * 2) * .012 * moving);
+      setBone(r.neck, "x", Math.sin(phase * .5) * .018 * moving);
+      setBone(r.head, "x", Math.sin(phase * .5) * .035 * moving);
+      setBone(r.head, "z", Math.sin(phase) * .018 * moving);
+
+      // Pequeno movimento vertical do personagem sem alterar o contato dos pés.
+      if (p.model) {
+        p.model.position.y = (p.modelBaseY || 0) + Math.abs(swing) * .012;
+      }
     }
   }
+
   var maya = pessoa(0x5a6340, 0x2a1a14);
   maya.model = null;
 
-  // Carrega o personagem 3D enviado. Mantenha 152206.glb na mesma pasta
-  // deste arquivo HTML (ou ao lado de caminhada.html no GitHub).
+  // Carrega o GLB rigado. O arquivo contém os ossos, mas não traz clipes
+  // de animação prontos; os movimentos são aplicados diretamente aos ossos.
   if (T.GLTFLoader) {
     var gltfLoader = new T.GLTFLoader();
     gltfLoader.load("152206.glb", function (gltf) {
       var model = gltf.scene;
       model.updateMatrixWorld(true);
+
       var bounds = new T.Box3().setFromObject(model);
       var size = new T.Vector3();
       bounds.getSize(size);
       var targetHeight = 2.35;
       var scale = targetHeight / Math.max(size.y, 0.001);
       model.scale.setScalar(scale);
-      // Corrige o eixo frontal do GLB: o rosto deve apontar para a direção do movimento.
+
+      // Preserva as texturas e as cores originais; apenas melhora a iluminação.
+      model.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function (mat) {
+          if (!mat) return;
+          if (mat.color) mat.color.set(0xffffff);
+          if (mat.emissive) {
+            mat.emissive.set(0x222222);
+            mat.emissiveIntensity = .18;
+          }
+          mat.needsUpdate = true;
+        });
+      });
+
+      // Corrige a orientação frontal usada na versão anterior.
       model.rotation.y = Math.PI;
       model.position.set(0, -bounds.min.y * scale, 0);
-      // Guarda a altura-base para que a animação não a apague a cada quadro.
       maya.modelBaseY = model.position.y;
 
-      // Substitui a Maya provisória pelo modelo GLB.
+      function bone(name) {
+        var found = model.getObjectByName(name);
+        if (found && found.isBone) {
+          found.userData.baseRot = {
+            x: found.rotation.x,
+            y: found.rotation.y,
+            z: found.rotation.z
+          };
+          return found;
+        }
+        console.warn("Osso não encontrado no GLB:", name);
+        return null;
+      }
+
+      maya.rig = {
+        root: bone("Root"),
+        spine: bone("Spine"),
+        chest: bone("Chest"),
+        neck: bone("Neck"),
+        head: bone("Head"),
+        upperArmL: bone("UpperArm_L"),
+        forearmL: bone("Forearm_L"),
+        upperArmR: bone("UpperArm_R"),
+        forearmR: bone("Forearm_R"),
+        thighL: bone("Thigh_L"),
+        shinL: bone("Shin_L"),
+        footL: bone("Foot_L"),
+        thighR: bone("Thigh_R"),
+        shinR: bone("Shin_R"),
+        footR: bone("Foot_R")
+      };
+
       scene.remove(maya.g);
       var characterRoot = new T.Group();
       characterRoot.add(model);
