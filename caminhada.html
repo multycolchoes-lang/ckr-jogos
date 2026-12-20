@@ -10,7 +10,9 @@ html,body{height:100%;margin:0;overflow:hidden;background:#0e1a23;color:#f1ece0;
 canvas.gl{display:block;width:100%;height:100%}
 #top{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:rgba(10,18,24,.78);border-left:4px solid #f2d12e;padding:6px 16px;font-weight:700}
 #mm{position:absolute;left:14px;top:56px;width:170px;height:170px;border:3px solid #fff;background:#000}
-#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(14,26,35,.86);text-align:center;padding:24px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;background:rgba(14,26,35,.92);text-align:center;padding:16px;box-sizing:border-box;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;z-index:50}
+#ov::before,#ov::after{content:"";margin:auto}
+#ov>*{flex-shrink:0}
 #ov h1{font-size:38px;margin:0 0 10px}
 #ov p{margin:0 0 8px;color:#b9c6cb;font-size:18px}
 button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1709;border:0;padding:12px 30px;margin-top:12px;cursor:pointer}
@@ -36,6 +38,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 #missao{background:rgba(10,18,24,.78);border-left:4px solid #2fd0ff;padding:4px 12px;font-weight:700;font-size:15px;text-align:center;display:none;max-width:60vw}
 #toast{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);background:rgba(242,209,46,.95);color:#1a1709;padding:10px 18px;font-weight:700;font-size:18px;display:none;text-align:center;max-width:80vw;pointer-events:none}
 #acoes{position:absolute;left:14px;top:236px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+@media (max-width:600px){#ov h1{font-size:26px}#ov p{font-size:14px;margin:0 0 6px}#ov button{width:100%;max-width:320px}}
 @media (max-width:600px){#hud2{left:132px;transform:none;align-items:flex-start;max-width:calc(100vw - 146px)}#din{font-size:15px}#missao{max-width:none;font-size:13px}#acoes{top:176px}}
 </style>
 </head>
@@ -53,6 +56,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   <div id="roupa" style="display:none"><div class="rb" id="rc"></div><div class="rb" id="rbn"></div></div>
   <div id="ov">
     <h1>Maya Fênix: Caminhada</h1>
+    <button id="go">Jogar</button>
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
     <p>Setas do teclado também giram a câmera. O personagem 3D 152206.glb precisa estar na mesma pasta deste arquivo.</p>
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
@@ -62,7 +66,6 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece, os postes acendem e os carros acendem os faróis. Ao frear acende o stop vermelho e, ao dar ré, a luz de ré.</p>
     <p>O personagem mantém as cores originais do modelo 3D. Com o mouse travado, aperte Esc para liberá-lo.</p>
     <p>Personagem: 152206.glb</p><div id="pcarga"></div>
-    <button id="go">Jogar</button>
   </div>
 </div>
 
