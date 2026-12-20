@@ -45,6 +45,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>Setas do teclado também giram a câmera. O personagem 3D 152206.glb precisa estar na mesma pasta deste arquivo.</p>
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
+    <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece e os postes acendem.</p>
     <p>Personagem: 152206.glb</p><div id="pcarga"></div>
     <button id="go">Jogar</button>
   </div>
@@ -82,33 +83,63 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   var fillLight = new T.DirectionalLight(0xffffff, 0.22);
   fillLight.position.set(15, 12, -25);
   scene.add(fillLight);
-  // Luz quente que acompanha o jogador à noite (ajuda a enxergar de perto).
-  var luzJogador = new T.PointLight(0xffe2a8, 0, 34, 1.4);
-  scene.add(luzJogador);
+  // Luzes reais dos postes: um pequeno grupo de PointLights que se move para os postes mais próximos
+  // de quem está jogando (não dá para ter uma luz real por poste, são centenas).
+  var luzesPoste = [];
+  for (var lp0 = 0; lp0 < 8; lp0++) {
+    var lz0 = new T.PointLight(0xffd7a0, 0, 34, 1.4);
+    scene.add(lz0); luzesPoste.push(lz0);
+  }
+  var postesLista = [];
   var noite = 0;
   var posteBulbMat = null, posteGlowMat = null;
-  var corDia = new T.Color(0x9fd0ee), corNoite = new T.Color(0x0c1a2e);
-  var fogDia = new T.Color(0x9fd0ee), fogNoite = new T.Color(0x16253a);
+  // Céu bem escuro à noite; quem ilumina a cidade são os postes.
+  var corDia = new T.Color(0x9fd0ee), corNoite = new T.Color(0x02050b);
+  var fogDia = new T.Color(0x9fd0ee), fogNoite = new T.Color(0x040810);
   var bulbDia = new T.Color(0xcfc9b0), bulbNoite = new T.Color(0xfff0b8);
+  var solDia = new T.Color(0xffffff), solNoite = new T.Color(0x4a62a0);
+  function ss(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+  // Horário de Fortaleza (America/Fortaleza, UTC-3, sem horário de verão), em horas decimais.
+  function horaFortaleza() {
+    var h = (Date.now() / 3600000 - 3) % 24;
+    return h < 0 ? h + 24 : h;
+  }
   function atualizarLuz(hora) {
-    // Amanhecer às 6h e anoitecer às 18h, com transição gradual.
-    var daylight = Math.max(0, Math.sin((hora - 6) / 12 * Math.PI));
-    daylight = daylight * daylight * (3 - 2 * daylight);
+    // Amanhecer entre 5h e 6h30, entardecer entre 17h15 e 18h45, com transição gradual.
+    var daylight = ss(5, 6.5, hora) * (1 - ss(17.25, 18.75, hora));
     noite = 1 - daylight;
-    ambient.intensity = 0.40 + daylight * 0.08;
-    hemi.intensity = 0.50 + daylight * 0.12;
-    sun.intensity = 0.10 + daylight * 0.68;
-    fillLight.intensity = 0.14 + daylight * 0.08;
+    ambient.intensity = 0.13 + daylight * 0.35;
+    hemi.intensity = 0.15 + daylight * 0.47;
+    sun.intensity = 0.04 + daylight * 0.74;
+    sun.color.copy(solNoite).lerp(solDia, daylight);
+    fillLight.intensity = 0.04 + daylight * 0.18;
     scene.background.copy(corNoite).lerp(corDia, daylight);
     scene.fog.color.copy(fogNoite).lerp(fogDia, daylight);
-    luzJogador.intensity = noite * 0.9;
     // Lâmpadas dos postes acendem ao anoitecer.
     if (posteBulbMat) posteBulbMat.color.copy(bulbDia).lerp(bulbNoite, noite);
-    if (posteGlowMat) { posteGlowMat.opacity = noite * 0.55; posteGlowMat.visible = noite > 0.02; }
+    if (posteGlowMat) { posteGlowMat.opacity = noite * 0.4; posteGlowMat.visible = noite > 0.02; }
     // O mapa de cor original do GLB recebe um leve preenchimento próprio à noite.
     if (personagemMateriais.length) personagemMateriais.forEach(function(mat) {
-      if (mat.emissiveMap) mat.emissiveIntensity = (1 - daylight) * 0.28;
+      if (mat.emissiveMap) mat.emissiveIntensity = noite * 0.12;
     });
+  }
+  // Move as luzes reais para os postes mais próximos do foco (jogador ou carro).
+  var tPostes = 0;
+  function atualizarPostes(f, dt) {
+    var on = noite > 0.02, i;
+    for (i = 0; i < luzesPoste.length; i++) luzesPoste[i].intensity = on ? noite * 2.2 : 0;
+    tPostes -= dt;
+    if (!on || tPostes > 0 || !postesLista.length) return;
+    tPostes = 0.12;
+    var arr = postesLista.map(function (p, k) {
+      var dx = p[0] + p[2] * 2.2 - f.x, dz = p[1] + p[3] * 2.2 - f.z;
+      return [dx * dx + dz * dz, k];
+    });
+    arr.sort(function (a, b) { return a[0] - b[0]; });
+    for (i = 0; i < luzesPoste.length; i++) {
+      var p = postesLista[arr[i][1]];
+      luzesPoste[i].position.set(p[0] + p[2] * 2.2, 7.6, p[1] + p[3] * 2.2);
+    }
   }
   var personagemMateriais = [];
   // O renderizador apresenta as texturas GLB no espaço de cor correto.
@@ -117,8 +148,10 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   ren.toneMappingExposure = 1.0;
 
   // ---------- Utilidades ----------
+  // Phong sem brilho = Lambert por pixel; necessário para as poças de luz dos postes aparecerem no chão.
+  function PH(o) { o.specular = 0x000000; o.shininess = 1; return new T.MeshPhongMaterial(o); }
   var matCache = {};
-  function M(c) { return matCache[c] || (matCache[c] = new T.MeshLambertMaterial({ color: c })); }
+  function M(c) { return matCache[c] || (matCache[c] = PH({ color: c })); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function mesh(g, m, x, y, z) { var o = new T.Mesh(g, m); o.position.set(x, y, z); scene.add(o); return o; }
 
@@ -130,7 +163,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   rg.fillStyle = "#e8e4d0"; rg.fillRect(0, 15, 64, 2);
   var rt = new T.CanvasTexture(rc);
   rt.wrapS = rt.wrapT = T.RepeatWrapping; rt.repeat.set(40, 1);
-  var roadMat = new T.MeshLambertMaterial({ map: rt });
+  var roadMat = PH({ map: rt });
   for (var k = -3; k <= 3; k++) {
     mesh(new T.PlaneGeometry(640, 20).rotateX(-Math.PI / 2), roadMat, 0, .02, 80 * k);
     var r2 = mesh(new T.PlaneGeometry(640, 20).rotateX(-Math.PI / 2), roadMat, 80 * k, .03, 0);
@@ -162,7 +195,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       if (Math.random() < .15) return; // deixa uma praça vazia
       var w = rnd(17, 22), d = rnd(17, 22), h = rnd(14, 62), cx = bx + o[0], cz = bz + o[1];
       var t = winTex.clone(); t.needsUpdate = true; t.repeat.set(w / 9, h / 9);
-      var bm = new T.MeshLambertMaterial({ color: cores[Math.floor(Math.random() * 5)], map: t });
+      var bm = PH({ color: cores[Math.floor(Math.random() * 5)], map: t });
       mesh(new T.BoxGeometry(w, h, d), bm, cx, h / 2, cz);
       B.push([cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2]);
     });
@@ -179,6 +212,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       lista.push([x, 80 * k + s * OFF, 0, -s]);   // rua que corre no eixo X
       lista.push([80 * k + s * OFF, x, -s, 0]);   // rua que corre no eixo Z
     }
+    postesLista = lista;
     var N = lista.length;
     var poleGeo = new T.CylinderGeometry(.14, .2, 8, 6).translate(0, 4, 0);
     var armGeo = new T.BoxGeometry(.16, .16, 2.3).translate(0, 0, 1.15);
@@ -192,7 +226,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     grad.addColorStop(1, "rgba(255,170,80,0)");
     gg.fillStyle = grad; gg.fillRect(0, 0, 64, 64);
 
-    var poleMat = new T.MeshLambertMaterial({ color: 0x3a3f45 });
+    var poleMat = PH({ color: 0x3a3f45 });
     posteBulbMat = new T.MeshBasicMaterial({ color: 0xcfc9b0 });
     posteGlowMat = new T.MeshBasicMaterial({
       map: new T.CanvasTexture(gc), transparent: true, opacity: 0, depthWrite: false,
@@ -475,7 +509,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   // ---------- Carros ----------
   var CARROS = [], atual = null, carro, rodas = [], frentes = [], esterco = 0, ch = Math.PI / 2, cs = 0, drv = false;
   var vmax = 38, aceleracao = 18, giroMax = 1.7;   // valores do carro que está sendo dirigido
-  var vidro = new T.MeshLambertMaterial({ color: 0x1c2a38, transparent: true, opacity: .72 });
+  var vidro = PH({ color: 0x1c2a38, transparent: true, opacity: .72 });
   // desenha o perfil lateral [z, y] do carro e estica na largura
   function perfil(pts, larg, mat) {
     var s = new T.Shape(); s.moveTo(pts[0][0], pts[0][1]);
@@ -575,7 +609,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   }
 
   // ---------- Controles ----------
-  var keys = {}, yaw = 0, pit = .28, started = false, relogio = 525;
+  var keys = {}, yaw = 0, pit = .28, started = false;
   var joy = { x: 0, y: 0 }, runBtn = false, jumpBtn = false;
   var touch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
   if (touch) st.className = "touch";
@@ -747,7 +781,6 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var f = drv ? carro.position : pos, dist = drv ? 9.5 : 5.2;
       cam.position.set(f.x + Math.sin(yaw) * Math.cos(pit) * dist, f.y + (drv ? 1.8 : 1.7) + Math.sin(pit) * dist, f.z + Math.cos(yaw) * Math.cos(pit) * dist);
       cam.lookAt(f.x, f.y + (drv ? 1 : 1.5), f.z);
-      luzJogador.position.set(f.x, f.y + 6, f.z);
       var perto = drv ? null : carroPerto();
       hint.style.display = (perto || drv) ? "block" : "none";
       if (drv) hint.textContent = touch ? "Toque em Carro para sair" : "F  sair do " + atual.nome;
@@ -755,11 +788,13 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       spd.style.display = drv ? "block" : "none";
       spd.textContent = Math.round(Math.abs(cs) * 3.6) + " km/h";
 
-      relogio += dt * .5;
-      var hh = Math.floor(relogio / 60) % 24, mi = Math.floor(relogio % 60);
-      clkEl.textContent = hh + ":" + (mi < 10 ? "0" : "") + mi;
-      atualizarLuz((relogio % 1440) / 60);
     }
+    // Relógio do jogo = horário real de Fortaleza.
+    var hora = horaFortaleza(), hh = Math.floor(hora), mi = Math.floor((hora - hh) * 60);
+    var txt = (hh < 10 ? "0" : "") + hh + ":" + (mi < 10 ? "0" : "") + mi;
+    if (clkEl.textContent !== txt) clkEl.textContent = txt;
+    atualizarLuz(hora);
+    atualizarPostes(drv ? carro.position : pos, dt);
     npcs.forEach(function (n) {
       n.x += n.dir * 1.4 * dt;
       if (n.x > n.max || n.x < n.min) n.dir *= -1;
