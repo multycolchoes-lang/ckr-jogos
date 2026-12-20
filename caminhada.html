@@ -66,16 +66,35 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
     cam.updateProjectionMatrix();
   }
   addEventListener("resize", resize); resize();
-  // Iluminação equilibrada para manter as cores originais do personagem visíveis.
-  scene.add(new T.AmbientLight(0xffffff, 0.48));
-  scene.add(new T.HemisphereLight(0xffffff, 0x766b5d, 0.62));
+  // Luzes variáveis: o ambiente muda entre dia e noite, sem tingir o personagem.
+  var ambient = new T.AmbientLight(0xffffff, 0.48);
+  scene.add(ambient);
+  var hemi = new T.HemisphereLight(0xffffff, 0x766b5d, 0.62);
+  scene.add(hemi);
   var sun = new T.DirectionalLight(0xffffff, 0.78);
   sun.position.set(-25, 55, 35);
   scene.add(sun);
-  // Luz de preenchimento geral: reduz áreas muito escuras sem pintar as texturas.
   var fillLight = new T.DirectionalLight(0xffffff, 0.22);
   fillLight.position.set(15, 12, -25);
   scene.add(fillLight);
+  var corDia = new T.Color(0x9fd0ee), corNoite = new T.Color(0x081321);
+  var fogDia = new T.Color(0x9fd0ee), fogNoite = new T.Color(0x101b2b);
+  function atualizarLuz(hora) {
+    // Amanhecer às 6h e anoitecer às 18h, com transição gradual.
+    var daylight = Math.max(0, Math.sin((hora - 6) / 12 * Math.PI));
+    daylight = daylight * daylight * (3 - 2 * daylight);
+    ambient.intensity = 0.32 + daylight * 0.16;
+    hemi.intensity = 0.40 + daylight * 0.22;
+    sun.intensity = 0.07 + daylight * 0.71;
+    fillLight.intensity = 0.12 + daylight * 0.10;
+    scene.background.copy(corNoite).lerp(corDia, daylight);
+    scene.fog.color.copy(fogNoite).lerp(fogDia, daylight);
+    // O mapa de cor original do GLB recebe um leve preenchimento próprio à noite.
+    if (personagemMateriais.length) personagemMateriais.forEach(function(mat) {
+      if (mat.emissiveMap) mat.emissiveIntensity = (1 - daylight) * 0.28;
+    });
+  }
+  var personagemMateriais = [];
   // O renderizador apresenta as texturas GLB no espaço de cor correto.
   if (T.sRGBEncoding !== undefined) ren.outputEncoding = T.sRGBEncoding;
   ren.toneMapping = T.NoToneMapping;
@@ -241,7 +260,13 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
         mats.forEach(function (mat) {
           if (!mat) return;
           if (mat.color) mat.color.set(0xffffff);
-          // Não alterar emissive/map/baseColor: preservar integralmente a textura GLB.
+          // Usa a própria textura original como preenchimento noturno, sem mudar seus tons.
+          if (mat.map && mat.emissive) {
+            mat.emissive.set(0xffffff);
+            mat.emissiveMap = mat.map;
+            mat.emissiveIntensity = 0;
+            personagemMateriais.push(mat);
+          }
           mat.needsUpdate = true;
         });
       });
@@ -515,6 +540,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
       relogio += dt * .5;
       var hh = Math.floor(relogio / 60) % 24, mi = Math.floor(relogio % 60);
       clkEl.textContent = hh + ":" + (mi < 10 ? "0" : "") + mi;
+      atualizarLuz((relogio % 1440) / 60);
     }
     npcs.forEach(function (n) {
       n.x += n.dir * 1.4 * dt;
