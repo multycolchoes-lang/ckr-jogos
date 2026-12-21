@@ -1530,6 +1530,34 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     return hit;
   }
 
+  // Colisão do carro dirigido: 3 círculos pequenos ao longo do carro (acompanham o formato real).
+  // Colide com prédios, árvores, postes, pedestres e com os 3 círculos de cada outro carro.
+  // Retorna o quanto a batida foi "de frente" (0 = só raspou, 1 = bateu de cheio).
+  function empurrarCarro(c) {
+    var R = 1.15, offs = [-1.4, 0, 1.4], hx = 0, hz = 0, it;
+    for (it = 0; it < 3; it++) {
+      var fx = Math.sin(ch), fz = Math.cos(ch);
+      offs.forEach(function (o) {
+        var tp = { x: c.x + fx * o, z: c.z + fz * o }, x0 = tp.x, z0 = tp.z;
+        empurrar(tp, R, true);                                   // cenário e pedestres
+        CARROS.forEach(function (oc) {                           // outros carros
+          if (oc.g === carro) return;
+          var ra = oc.g.rotation.y, gx = Math.sin(ra), gz = Math.cos(ra);
+          offs.forEach(function (o2) {
+            var qx = oc.g.position.x + gx * o2, qz = oc.g.position.z + gz * o2;
+            var dx = tp.x - qx, dz = tp.z - qz, d = Math.hypot(dx, dz), m = R * 2;
+            if (d < m) { if (d < 1e-4) { dx = 1; dz = 0; d = 1; } tp.x += dx / d * (m - d); tp.z += dz / d * (m - d); }
+          });
+        });
+        var ddx = tp.x - x0, ddz = tp.z - z0;
+        if (ddx || ddz) { c.x += ddx; c.z += ddz; hx += ddx; hz += ddz; }
+      });
+    }
+    var len = Math.hypot(hx, hz);
+    if (len < 1e-4) return 0;
+    return Math.abs((hx * Math.sin(ch) + hz * Math.cos(ch)) / len);
+  }
+
   // ---------- Minimapa ----------
   var mm = document.getElementById("mm").getContext("2d");
   function minimapa() {
@@ -1567,7 +1595,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         else cs *= 1 - .9 * dt;
         ch += dir * giroMax * dt * Math.max(-1, Math.min(1, cs / 8));
         carro.position.x += Math.sin(ch) * cs * dt; carro.position.z += Math.cos(ch) * cs * dt;
-        if (empurrar(carro.position, 2.6)) cs *= .6;
+        var impacto = empurrarCarro(carro.position);
+        if (impacto > 0) cs *= 1 - .4 * impacto;   // de frente freia; de raspão desliza
         esterco += (dir * .5 - esterco) * Math.min(1, dt * 8);
         frentes.forEach(function (p) { p.rotation.y = esterco; });
         carro.rotation.y = ch;
