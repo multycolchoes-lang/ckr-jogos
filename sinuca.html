@@ -4,6 +4,11 @@
   <option value="classic">Clássico (7 bolas)</option>
   <option value="rapid">⚡ Bola 8 rápida (20s por jogada)</option>
 </select>
+<select id="view" title="Visão do jogo">
+  <option value="top">👁 Vista de cima</option>
+  <option value="fp">🎯 1ª pessoa</option>
+</select>
+<button id="viewtoggle" title="Trocar a visão a qualquer momento">🎥 Trocar visão</button>
 <button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
 <input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="copylink">🔗 Copiar link</button>
 <select id="diff" title="Dificuldade do computador">
@@ -13,10 +18,11 @@
 </select>
 <button id="cpu">🤖 Jogar contra o computador</button><button id="solo">Treinar sozinho</button><button id="precision">🎯 Desafio de precisão</button>
 <a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala. Ou clique em "Jogar contra o computador" / "Treinar sozinho".</div>
-<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><div class="msg" id="timer"></div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
+<div class="layout"><section class="playarea panel"><div class="msg" id="turn">Aguardando jogadores...</div><div class="msg" id="timer"></div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small" id="help">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
 <aside class="side"><div class="panel"><b>Jogadores</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
 const cv=document.querySelector('#table'),ctx=cv.getContext('2d');
+cv.style.touchAction='none'; // o dedo arrasta a mira sem rolar a página
 let state=null,host=false,solo=false,cpu=false,aiTimer=null,drag=null,anim=false,spectating=false,pendingFinal=null,shotPot=0,lastT=0,acc=0;
 let mode='classic',turnLeft=0,turnTimer=null,timerRunning=false,level=0;
 const TURN_SECS=20;
@@ -33,6 +39,32 @@ function snd(name,v){
   if((name==='ball'||name==='rail')&&now-(lastSnd[name]||0)<35)return; // evita chiado com muitas colisões
   lastSnd[name]=now;
   window.CKRSound?.play(name,v);
+}
+
+// ---- visão: "top" (de cima) ou "fp" (1ª pessoa). Só muda o desenho e a mira; a física é a mesma ----
+let view='top';
+try{view=localStorage.getItem('ckr_sinuca_view')==='fp'?'fp':'top'}catch(e){}
+const FP={aim:0,pull:0,frozen:null,charge:null};
+const FP_BACK=62,FP_H=44,FP_PITCH=.3,FP_FOV=72*Math.PI/180,FP_RAIL=10,FP_MAXPULL=150;
+let fpDrag=null;
+const canAct=()=>!!state&&!anim&&state.winner===null&&hasOpponent()&&myTurn();
+function autoAim(){ // mira inicial: na bola mais próxima da branca
+  const c=state.balls[0];let best=null,bd=1e9;
+  for(const b of state.balls){if(b.n===0||b.gone)continue;const d=dist(b.x-c.x,b.y-c.y);if(d<bd){bd=d;best=b}}
+  return best?Math.atan2(best.y-c.y,best.x-c.x):0;
+}
+function fpReset(){if(!state)return;FP.frozen=null;FP.pull=0;FP.aim=autoAim()}
+function fpPose(){const c=state.balls[0];return {x:c.x-Math.cos(FP.aim)*FP_BACK,y:c.y-Math.sin(FP.aim)*FP_BACK,z:FP_H,a:FP.aim}}
+function updateHelp(){
+  $('#help').textContent=view==='fp'
+    ?'1ª pessoa: arraste o dedo/mouse para os lados para mirar (ou use ← →). Puxe para baixo para dar força e solte para tacar. No teclado: segure Espaço e solte. Vence quem encaçapar 7 bolas.'
+    :'Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.';
+}
+function setView(v){
+  view=v==='fp'?'fp':'top';
+  try{localStorage.setItem('ckr_sinuca_view',view)}catch(e){}
+  $('#view').value=view;drag=null;fpDrag=null;
+  fpReset();updateHelp();draw();
 }
 
 // ---- estados iniciais ----
@@ -56,14 +88,15 @@ function precisionState(lv){
   return {started:true,balls,turn:0,potted:[0,0],winner:null,mode:'precision',shots:L.shots,level:lv};
 }
 
-// ---- desenho ----
-function draw(){
+// ---- desenho: vista de cima ----
+const ballColor=b=>b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#8e44ad'][b.n%4];
+function drawTop(){
   ctx.clearRect(0,0,W,H);ctx.fillStyle='#754421';ctx.fillRect(0,0,W,H);ctx.fillStyle='#12633f';ctx.fillRect(18,18,W-36,H-36);
   pockets.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,22,0,7);ctx.fillStyle='#080808';ctx.fill()});
   (state?.balls||[]).forEach(b=>{
     if(b.gone)return;
     ctx.beginPath();ctx.arc(b.x,b.y,R,0,7);
-    ctx.fillStyle=b.n===0?'#fff':['#f6cf38','#e84436','#2779df','#8e44ad'][b.n%4];ctx.fill();
+    ctx.fillStyle=ballColor(b);ctx.fill();
     ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.stroke();
     if(b.n>0){ctx.fillStyle=b.n%4===0?'#111':'#fff';ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)}
   });
@@ -74,6 +107,135 @@ function draw(){
     ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(cue.x,cue.y);ctx.lineTo(cue.x+dx/l*200,cue.y+dy/l*200);ctx.strokeStyle='#ffffff88';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
   }
 }
+
+// ---- desenho: 1ª pessoa (câmera atrás da bola branca, projeção em perspectiva no próprio canvas) ----
+function drawFP(){
+  const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#090d1c');bg.addColorStop(.5,'#1b1531');bg.addColorStop(1,'#241a12');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  if(!state)return;
+  const cue=state.balls[0],cam=(anim&&FP.frozen)?FP.frozen:fpPose();
+  const ca=Math.cos(cam.a),sa=Math.sin(cam.a),cp=Math.cos(FP_PITCH),sp=Math.sin(FP_PITCH);
+  const f=(W/2)/Math.tan(FP_FOV/2),NEAR=2;
+  // mundo (x,y,z com z para cima) -> espaço da câmera [direita, cima, frente]
+  const toCam=p=>{const vx=p[0]-cam.x,vy=p[1]-cam.y,vz=p[2]-cam.z;return [-vx*sa+vy*ca,vx*sp*ca+vy*sp*sa+vz*cp,vx*cp*ca+vy*cp*sa-vz*sp]};
+  const scr=c=>[W/2+c[0]/c[2]*f,H/2-c[1]/c[2]*f];
+  function clipNear(pts){
+    const out=[];
+    for(let i=0;i<pts.length;i++){
+      const a=pts[i],b=pts[(i+1)%pts.length],ai=a[2]>=NEAR,bi=b[2]>=NEAR;
+      if(ai)out.push(a);
+      if(ai!==bi){const t=(NEAR-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,NEAR])}
+    }
+    return out;
+  }
+  function poly(pts,fill,stroke){
+    const c=clipNear(pts.map(toCam));if(c.length<3)return;
+    ctx.beginPath();c.forEach((p,i)=>{const s=scr(p);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.closePath();
+    if(fill){ctx.fillStyle=fill;ctx.fill()}
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()}
+  }
+  function line3(a,b,style,w){
+    const c=clipNear([toCam(a),toCam(b)]);if(c.length<2)return;
+    const s0=scr(c[0]),s1=scr(c[1]);
+    ctx.beginPath();ctx.moveTo(s0[0],s0[1]);ctx.lineTo(s1[0],s1[1]);ctx.strokeStyle=style;ctx.lineWidth=w;ctx.stroke();
+  }
+
+  // feltro com gradiente (mais escuro ao longe) e linhas de grade para dar noção de profundidade
+  const fg=ctx.createLinearGradient(0,H*.18,0,H);fg.addColorStop(0,'#0b4a30');fg.addColorStop(1,'#1a8553');
+  poly([[18,18,0],[W-18,18,0],[W-18,H-18,0],[18,H-18,0]],fg,null);
+  for(let gx=18+(W-36)/8;gx<W-18;gx+=(W-36)/8)line3([gx,18,0],[gx,H-18,0],'rgba(255,255,255,.05)',1);
+  for(let gy=18+(H-36)/4;gy<H-18;gy+=(H-36)/4)line3([18,gy,0],[W-18,gy,0],'rgba(255,255,255,.05)',1);
+
+  // tabelas (madeira) e almofadas, da mais longe para a mais perto; só as faces voltadas para a câmera
+  const Z=FP_RAIL,woodTop='#8a5530',wood='#5b3519',cush='#0c5a37',cushLine='#083d25',faces=[];
+  const q=(a,b,c,d,n,fill,stk)=>faces.push({p:[a,b,c,d],n,fill,stk});
+  q([0,0,Z],[W,0,Z],[W,18,Z],[0,18,Z],[0,0,1],woodTop,wood);
+  q([0,H-18,Z],[W,H-18,Z],[W,H,Z],[0,H,Z],[0,0,1],woodTop,wood);
+  q([0,18,Z],[18,18,Z],[18,H-18,Z],[0,H-18,Z],[0,0,1],woodTop,wood);
+  q([W-18,18,Z],[W,18,Z],[W,H-18,Z],[W-18,H-18,Z],[0,0,1],woodTop,wood);
+  q([18,18,0],[W-18,18,0],[W-18,18,Z],[18,18,Z],[0,1,0],cush,cushLine);
+  q([18,H-18,0],[W-18,H-18,0],[W-18,H-18,Z],[18,H-18,Z],[0,-1,0],cush,cushLine);
+  q([18,18,0],[18,H-18,0],[18,H-18,Z],[18,18,Z],[1,0,0],cush,cushLine);
+  q([W-18,18,0],[W-18,H-18,0],[W-18,H-18,Z],[W-18,18,Z],[-1,0,0],cush,cushLine);
+  const vis=[];
+  for(const fc of faces){
+    const p0=fc.p[0],dx=cam.x-p0[0],dy=cam.y-p0[1],dz=cam.z-p0[2];
+    if(fc.n[0]*dx+fc.n[1]*dy+fc.n[2]*dz<=0)continue;
+    let zs=0;for(const p of fc.p)zs+=toCam(p)[2];
+    vis.push({fc,z:zs/4});
+  }
+  vis.sort((a,b)=>b.z-a.z).forEach(v=>poly(v.fc.p,v.fc.fill,v.fc.stk));
+
+  // caçapas
+  pockets.forEach(([px,py])=>{
+    const pts=[];for(let i=0;i<20;i++){const t=i/20*Math.PI*2;pts.push([px+Math.cos(t)*22,py+Math.sin(t)*22,Z+.2])}
+    poly(pts,'#050505',null);
+  });
+
+  // linha de mira (no chão) até a primeira bola ou tabela, com a "bola fantasma" no ponto de contato
+  const aiming=canAct();
+  const dx=Math.cos(FP.aim),dy=Math.sin(FP.aim);
+  let ghost=null;
+  if(aiming){
+    let tEnd=700;
+    for(const t of [(18+R-cue.x)/dx,(W-18-R-cue.x)/dx,(18+R-cue.y)/dy,(H-18-R-cue.y)/dy])if(t>0&&t<tEnd)tEnd=t;
+    for(const b of state.balls){
+      if(b.n===0||b.gone)continue;
+      const tx=b.x-cue.x,ty=b.y-cue.y,proj=tx*dx+ty*dy;
+      if(proj<=0)continue;
+      const perp=dist(tx-dx*proj,ty-dy*proj);
+      if(perp<2*R){const hit=proj-Math.sqrt(4*R*R-perp*perp);if(hit>0&&hit<tEnd){tEnd=hit;ghost=[cue.x+dx*hit,cue.y+dy*hit]}}
+    }
+    for(let t=R+6;t<tEnd;t+=22)line3([cue.x+dx*t,cue.y+dy*t,.6],[cue.x+dx*Math.min(tEnd,t+11),cue.y+dy*Math.min(tEnd,t+11),.6],'rgba(255,255,255,.75)',2);
+  }
+
+  // bolas (sombra + esfera), da mais longe para a mais perto
+  const list=[];
+  for(const b of state.balls){if(b.gone)continue;const c=toCam([b.x,b.y,R]);if(c[2]>=NEAR)list.push({b,c})}
+  list.sort((a,b)=>b.c[2]-a.c[2]);
+  for(const {b,c} of list){
+    const s=scr(c),rp=R*f/c[2];
+    const gc=toCam([b.x,b.y,0]);
+    if(gc[2]>=NEAR){
+      const gs=scr(gc),rx=rp*1.05,hd=dist(b.x-cam.x,b.y-cam.y),ry=rx*Math.max(.18,cam.z/dist(hd,cam.z));
+      ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(gs[0],gs[1],rx,ry,0,0,7);ctx.fill();
+    }
+    ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fillStyle=ballColor(b);ctx.fill();
+    let g=ctx.createRadialGradient(s[0]-rp*.35,s[1]-rp*.4,rp*.05,s[0]-rp*.25,s[1]-rp*.3,rp*.9);
+    g.addColorStop(0,'rgba(255,255,255,.85)');g.addColorStop(.4,'rgba(255,255,255,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fill();
+    g=ctx.createRadialGradient(s[0],s[1],rp*.55,s[0],s[1],rp);
+    g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.5)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fill();
+    if(b.n>0&&rp>5){ctx.fillStyle=b.n%4===0?'#111':'#fff';ctx.font='bold '+Math.round(rp*.85)+'px Arial';ctx.textAlign='center';ctx.fillText(b.n,s[0],s[1]+rp*.3)}
+  }
+  if(ghost){
+    const gc=toCam([ghost[0],ghost[1],R]);
+    if(gc[2]>=NEAR){const gs=scr(gc);ctx.beginPath();ctx.arc(gs[0],gs[1],R*f/gc[2],0,7);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=2;ctx.stroke()}
+  }
+
+  // taco: aparece atrás da bola branca e recua conforme a força
+  if(aiming&&!anim){
+    const pullW=FP.pull*.45,tip=R+3+pullW,len=230;
+    const rx=-dy,ry=dx; // direção "direita" no plano da mesa
+    const P=(d,wd,z)=>[cue.x-dx*d+rx*wd,cue.y-dy*d+ry*wd,z];
+    const zT=R+1,zB=R+34;
+    poly([P(tip,-1.7,zT),P(tip,1.7,zT),P(tip+len,4.2,zB),P(tip+len,-4.2,zB)],'#d9b27c','#6b4423');
+    poly([P(tip,-1.7,zT),P(tip,1.7,zT),P(tip+7,1.9,zT+.4),P(tip+7,-1.9,zT+.4)],'#3a7bd5',null);
+  }
+
+  // barra de força e instrução
+  if(aiming){
+    ctx.fillStyle='rgba(8,12,24,.7)';ctx.fillRect(W/2-110,H-34,220,18);
+    const pw=Math.min(1,FP.pull/FP_MAXPULL),pg=ctx.createLinearGradient(W/2-104,0,W/2+104,0);
+    pg.addColorStop(0,'#35d07f');pg.addColorStop(.6,'#f2d12e');pg.addColorStop(1,'#e8453a');
+    ctx.fillStyle=pg;ctx.fillRect(W/2-104,H-30,208*pw,10);
+    ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(W/2-110,H-34,220,18);
+    if(FP.pull<10){ctx.fillStyle='rgba(255,255,255,.85)';ctx.font='15px Arial';ctx.textAlign='center';ctx.fillText('← → mire   •   puxe ↓ para dar força e solte',W/2,H-44)}
+  }
+}
+function draw(){view==='fp'?drawFP():drawTop()}
+
 function nameOf(i){
   if(cpu)return i===0?'Você':'🤖 Computador';
   return i===0?(window.CKR_ROOM?.host_nick||'Jogador 1'):(window.CKR_ROOM?.guest_nick||'Jogador 2');
@@ -118,10 +280,10 @@ function startTurnTimer(){
     turnLeft--;updateTimerHud();
     if(turnLeft<=0){
       stopTurnTimer();
-      drag=null;
+      drag=null;fpDrag=null;FP.pull=0;
       // só quem está na vez passa a jogada e avisa o outro
       if((solo&&!cpu)||myTurn()){
-        state.turn=1-state.turn;updateHud();
+        state.turn=1-state.turn;fpReset();updateHud();
         gameSendState(state);startTurnTimer();maybeAI();
       }
     }
@@ -168,7 +330,10 @@ function loop(t){
   draw();
   if(moving)requestAnimationFrame(loop);else endShot();
 }
-function startAnim(){anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)}
+function startAnim(){
+  if(state)FP.frozen=fpPose(); // na 1ª pessoa a câmera fica parada enquanto as bolas rolam
+  anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)
+}
 
 function resolveTurn(){
   if(state.mode==='precision'){
@@ -187,9 +352,9 @@ function endShot(){
   if(spectating){ // quem assiste usa o estado oficial enviado por quem tacou
     spectating=false;
     if(pendingFinal){state=pendingFinal;pendingFinal=null}else resolveTurn();
-    updateHud();startTurnTimer();return;
+    fpReset();updateHud();startTurnTimer();return;
   }
-  resolveTurn();updateHud();gameSendState(state);
+  resolveTurn();fpReset();updateHud();gameSendState(state);
   startTurnTimer();
   maybeAI();
 }
@@ -237,24 +402,16 @@ function aiShoot(){
   const power=Math.max(6,Math.min(16,best.total/66.7*1.6+2));
   cue.vx=Math.cos(ang)*power;cue.vy=Math.sin(ang)*power;
   shotPot=state.potted[state.turn];
+  FP.aim=ang; // na 1ª pessoa você vê a tacada do computador de trás da bola branca
   snd('shot',.03+power/18*.08);
   startAnim();
 }
 
 // ---- entrada do jogador ----
 function pointer(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
-cv.onpointerdown=e=>{
-  if(!state||anim||state.winner!==null||!hasOpponent()||!myTurn())return;
-  const p=pointer(e),cue=state.balls[0];
-  if(dist(p.x-cue.x,p.y-cue.y)<45){drag=p;cv.setPointerCapture(e.pointerId);e.preventDefault()}
-};
-cv.onpointermove=e=>{if(drag){drag=pointer(e);draw()}};
-cv.onpointerup=e=>{
-  if(!drag)return;
-  const p=pointer(e),cue=state.balls[0],dx=cue.x-p.x,dy=cue.y-p.y,len=dist(dx,dy);
-  drag=null;
-  if(len<8){draw();return}
-  const power=Math.min(18,len*.12),vx=dx/len*power,vy=dy/len*power;
+// executa a tacada (usado pelas duas visões) e avisa o adversário online
+function takeShot(vx,vy,power){
+  const cue=state.balls[0];
   // Envia SÓ a tacada (mensagem pequena e instantânea) com o estado de partida.
   if(!solo&&window.CKR_CHANNEL&&window.CKR_ME){
     const base=JSON.parse(JSON.stringify(state));
@@ -263,29 +420,83 @@ cv.onpointerup=e=>{
   cue.vx=vx;cue.vy=vy;shotPot=state.potted[state.turn];
   snd('shot',.03+power/18*.08);
   startAnim();
+}
+cv.onpointerdown=e=>{
+  if(view==='fp'){
+    if(!canAct())return;
+    if(document.activeElement&&document.activeElement!==document.body&&document.activeElement.blur)document.activeElement.blur();
+    fpDrag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);e.preventDefault();return;
+  }
+  if(!state||anim||state.winner!==null||!hasOpponent()||!myTurn())return;
+  const p=pointer(e),cue=state.balls[0];
+  if(dist(p.x-cue.x,p.y-cue.y)<45){drag=p;cv.setPointerCapture(e.pointerId);e.preventDefault()}
 };
-cv.onpointercancel=()=>{drag=null;draw()};
+cv.onpointermove=e=>{
+  if(view==='fp'){
+    if(!fpDrag)return;
+    const r=cv.getBoundingClientRect(),k=W/r.width,dx=(e.clientX-fpDrag.x)*k,dy=(e.clientY-fpDrag.y)*k;
+    fpDrag.x=e.clientX;fpDrag.y=e.clientY;
+    FP.aim+=dx*.0018*(FP.pull>20?.4:1);                       // com força armada, a mira fica mais fina
+    FP.pull=Math.max(0,Math.min(FP_MAXPULL,FP.pull+dy));      // arrastar para baixo = puxar o taco
+    draw();return;
+  }
+  if(drag){drag=pointer(e);draw()}
+};
+function fpRelease(){
+  const ok=canAct()&&FP.pull>=10;
+  const power=Math.min(18,FP.pull*.12),vx=Math.cos(FP.aim)*power,vy=Math.sin(FP.aim)*power;
+  FP.pull=0;
+  if(ok)takeShot(vx,vy,power);else draw();
+}
+cv.onpointerup=e=>{
+  if(view==='fp'){if(!fpDrag)return;fpDrag=null;fpRelease();return}
+  if(!drag)return;
+  const p=pointer(e),cue=state.balls[0],dx=cue.x-p.x,dy=cue.y-p.y,len=dist(dx,dy);
+  drag=null;
+  if(len<8){draw();return}
+  const power=Math.min(18,len*.12),vx=dx/len*power,vy=dy/len*power;
+  takeShot(vx,vy,power);
+};
+cv.onpointercancel=()=>{drag=null;fpDrag=null;FP.pull=0;draw()};
+
+// teclado (1ª pessoa): ← → mira, segurar Espaço dá força e soltar tira
+const typing=()=>/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName||'');
+addEventListener('keydown',e=>{
+  if(view!=='fp'||typing())return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    if(!canAct())return;
+    FP.aim+=(e.key==='ArrowLeft'?-1:1)*(FP.pull>20?.004:.012);draw();e.preventDefault();
+  }else if(e.code==='Space'&&!e.repeat&&canAct()){
+    e.preventDefault();clearInterval(FP.charge);
+    FP.charge=setInterval(()=>{FP.pull=Math.min(FP_MAXPULL,FP.pull+3);draw()},30);
+  }
+});
+addEventListener('keyup',e=>{
+  if(e.code==='Space'&&FP.charge){clearInterval(FP.charge);FP.charge=null;if(view==='fp')fpRelease()}
+});
+
 window.CKR_REMOTE_STATE=(s)=>{
   if(!s)return;
   if(s.shot){ // o adversário tacou: simula o mesmo movimento aqui, ao vivo
-    drag=null;state=s.base;mode=state.mode||'classic';
+    drag=null;fpDrag=null;state=s.base;mode=state.mode||'classic';
     const cue=state.balls[0];cue.vx=s.shot.vx;cue.vy=s.shot.vy;
     shotPot=state.potted[state.turn];spectating=true;pendingFinal=null;
+    FP.pull=0;FP.aim=Math.atan2(s.shot.vy,s.shot.vx); // na 1ª pessoa você vê a tacada dele de trás da bola branca
     snd('shot',.03+dist(s.shot.vx,s.shot.vy)/18*.08);
     updateHud();startAnim();return;
   }
   if(anim){if(spectating)pendingFinal=s;return}
-  state=s;mode=state.mode||'classic';updateHud();startTurnTimer();
+  state=s;mode=state.mode||'classic';fpReset();updateHud();startTurnTimer();
 };
 
 // ---- modos locais ----
 function startLocal(vsCpu){
   clearTimeout(aiTimer);stopTurnTimer();
   solo=true;cpu=vsCpu;host=true;anim=false;
-  state=initial($('#mode').value);mode=state.mode;
+  state=initial($('#mode').value);mode=state.mode;fpReset();
   $('#roommsg').textContent=vsCpu
-    ?'Você joga contra o computador. Clique na bola branca e arraste para trás para tacar.'
-    :'Modo treino: os dois jogadores jogam neste aparelho. Clique na bola branca e arraste para trás.';
+    ?'Você joga contra o computador. '+(view==='fp'?'Arraste para os lados para mirar e puxe para baixo para tacar.':'Clique na bola branca e arraste para trás para tacar.')
+    :'Modo treino: os dois jogadores jogam neste aparelho. '+(view==='fp'?'Arraste para os lados para mirar e puxe para baixo para tacar.':'Clique na bola branca e arraste para trás.');
   window.CKRSound?.play('click');
   updateHud();startTurnTimer();
 }
@@ -294,18 +505,22 @@ $('#cpu').onclick=()=>startLocal(true);
 $('#precision').onclick=()=>{
   clearTimeout(aiTimer);stopTurnTimer();
   solo=true;cpu=false;host=true;anim=false;
-  state=precisionState(level);mode='precision';
+  state=precisionState(level);mode='precision';fpReset();
   $('#roommsg').textContent='Desafio de precisão: encaçape todas as bolas dentro do limite de tacadas.';
   window.CKRSound?.play('click');
   updateHud();
 };
+
+// ---- escolha da visão (vale também no meio da partida: só muda o desenho) ----
+$('#view').onchange=()=>setView($('#view').value);
+$('#viewtoggle').onclick=()=>setView(view==='fp'?'top':'fp');
 
 // ---- sala online ----
 setupRoomUI('sinuca',{
   initialState:()=>initial($('#mode').value),
   onReady:(room,isHost)=>{
     clearTimeout(aiTimer);solo=false;cpu=false;host=isHost;
-    state=room.state;mode=state.mode||'classic';
+    state=room.state;mode=state.mode||'classic';fpReset();
     updateHud();startTurnTimer();
   }
 });
@@ -332,5 +547,6 @@ if(salaParam){
 }
 
 gameChat();
+$('#view').value=view;updateHelp();
 draw();
 </script></body></html>
