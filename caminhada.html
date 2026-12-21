@@ -269,7 +269,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var placaMat = new T.MeshBasicMaterial({ color: 0xe03a2f });   // placa "à venda": vermelha; verde quando comprada
     var poste = new T.Mesh(new T.BoxGeometry(.2, 2.2, .2), M(0x444444)); poste.position.set(5.2, 1.1, 8); g.add(poste);
     var placa = new T.Mesh(new T.BoxGeometry(1.8, 1.1, .12), placaMat); placa.position.set(5.2, 2.4, 8); g.add(placa);
-    g.position.set(cx, 0, cz); g.rotation.y = Math.floor(sr() * 4) * Math.PI / 2; scene.add(g);
+    g.position.set(cx, .20, cz); g.rotation.y = Math.floor(sr() * 4) * Math.PI / 2; scene.add(g);
     B.push([cx - 6.2, cx + 6.2, cz - 6.2, cz + 6.2]);
     PRED.push({ id: PRED.length, tipo: "Casa", x: cx, z: cz, w: 12, d: 12, h: 10, preco: Math.round((2500 + sr() * 2000) / 50) * 50,
       jm: jm, jacesa: sr() < .55, placaMat: placaMat, dono: false });
@@ -278,12 +278,12 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   function palma(x, z) {
     O.push({ x: x, z: z, r: 1.05, kind: "tree" });
     var h = rnd(6, 9);
-    mesh(trunkGeo, M(0x8a6a48), x, h / 2, z).scale.y = h / 8;
-    mesh(crownGeo, M(0x3f8a3c), x, h + .3, z).scale.set(1, .35, 1);
+    mesh(trunkGeo, M(0x8a6a48), x, h / 2 + .20, z).scale.y = h / 8;
+    mesh(crownGeo, M(0x3f8a3c), x, h + .50, z).scale.set(1, .35, 1);
   }
   for (var i = -3; i < 3; i++) for (var j = -3; j < 3; j++) {
     var bx = 80 * i + 40, bz = 80 * j + 40, parque = (((i + j) % 3) + 3) % 3 == 0;
-    mesh(new T.BoxGeometry(60, .12, 60), M(parque ? 0x6aa04c : 0xbdb8ae), bx, .06, bz);
+    mesh(new T.BoxGeometry(60, .12, 60), M(parque ? 0x6aa04c : 0xbdb8ae), bx, .26, bz);
     [-20, -7, 7, 20].forEach(function (t) { palma(bx + t, bz - 23); palma(bx + t, bz + 23); });
     if (parque) { palma(bx - 8, bz - 6); palma(bx + 9, bz + 7); palma(bx + 2, bz + 12); continue; }
     [[-14, -14], [14, -14], [-14, 14], [14, 14]].forEach(function (o) {
@@ -292,7 +292,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var w = rnd(17, 22), d = rnd(17, 22), h = rnd(14, 62);
       var t = winTex.clone(); t.needsUpdate = true; t.repeat.set(w / 9, h / 9);
       var bm = PH({ color: cores[Math.floor(sr() * 5)], map: t });
-      mesh(new T.BoxGeometry(w, h, d), bm, cx, h / 2, cz);
+      mesh(new T.BoxGeometry(w, h, d), bm, cx, h / 2 + .20, cz);
       B.push([cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2]);
       var andar = 1 + Math.floor(sr() * Math.max(1, h / 3.2 - 1));
       var p = { id: PRED.length, tipo: "Apartamento", andar: andar, x: cx, z: cz, w: w, d: d, h: h, mat: bm, lit: false, brilho: .85,
@@ -1026,6 +1026,9 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     if (dz > 10.0 && dz < 69.5 && dx > 9.0 && dx < 15.1) {
       h = Math.max(h, .30 * suavizar(9.0, 11.8, dx));
     }
+    // O piso de cada quarteirão agora fica na mesma cota da calçada (topo y=.32).
+    // Isso evita degrau ao sair do passeio e entrar na área interna do quarteirão.
+    if (dx < 30.0 && dz < 30.0) h = Math.max(h, .30);
     return h;
   }
   function atualizarSuspensaoCarro(c, dt) {
