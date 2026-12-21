@@ -43,8 +43,9 @@ function snd(name,v){
 // ---- visão: "top" (de cima) ou "fp" (1ª pessoa). Só muda o desenho e a mira; a física é a mesma ----
 let view='top';
 try{view=localStorage.getItem('ckr_sinuca_view')==='fp'?'fp':'top'}catch(e){}
-// FP.cam = câmera usada enquanto as bolas rolam (segue a bola branca); FP.following = ainda seguindo
-const FP={aim:0,pull:0,cam:null,following:false,charge:null};
+// FP.cam = câmera usada enquanto as bolas rolam; FP.following = ainda seguindo
+// FP.target = bola que a branca atingiu primeiro (a câmera passa a seguir essa bola)
+const FP={aim:0,pull:0,cam:null,following:false,target:null,charge:null};
 const FP_BACK=120,FP_FOLLOW_BACK=95,FP_H=75,FP_PITCH=.38,FP_FOV=72*Math.PI/180,FP_RAIL=10,FP_MAXPULL=150;
 let fpDrag=null;
 const canAct=()=>!!state&&!anim&&state.winner===null&&hasOpponent()&&myTurn();
@@ -53,25 +54,30 @@ function autoAim(){ // mira inicial: na bola mais próxima da branca
   for(const b of state.balls){if(b.n===0||b.gone)continue;const d=dist(b.x-c.x,b.y-c.y);if(d<bd){bd=d;best=b}}
   return best?Math.atan2(best.y-c.y,best.x-c.x):0;
 }
-function fpReset(){if(!state)return;FP.cam=null;FP.following=false;FP.pull=0;FP.aim=autoAim()}
+function fpReset(){if(!state)return;FP.cam=null;FP.following=false;FP.target=null;FP.pull=0;FP.aim=autoAim()}
 function fpPose(){const c=state.balls[0];return {x:c.x-Math.cos(FP.aim)*FP_BACK,y:c.y-Math.sin(FP.aim)*FP_BACK,z:FP_H,a:FP.aim}}
-// câmera acompanha a bola branca (por trás, virando suavemente na direção em que ela anda)
+// A câmera segue a bola branca até ela bater em outra bola; depois segue a bola que foi atingida,
+// por trás, virando suavemente na direção em que ela anda. Para quando a bola cai na caçapa.
 function updateFollow(){
   if(!FP.following||!FP.cam||!state)return;
-  const c=state.balls[0],sp=dist(c.vx,c.vy);
+  const t=FP.target||state.balls[0];
+  if(t.gone){FP.following=false;return} // a bola seguida caiu: a câmera congela onde está
+  const sp=dist(t.vx,t.vy);
   if(sp>.6){
-    let d=Math.atan2(c.vy,c.vx)-FP.cam.a;
+    let d=Math.atan2(t.vy,t.vx)-FP.cam.a;
     while(d>Math.PI)d-=2*Math.PI;
     while(d<-Math.PI)d+=2*Math.PI;
     FP.cam.a+=d*.12;
   }
-  FP.cam.x=c.x-Math.cos(FP.cam.a)*FP_FOLLOW_BACK;
-  FP.cam.y=c.y-Math.sin(FP.cam.a)*FP_FOLLOW_BACK;
+  const wx=t.x-Math.cos(FP.cam.a)*FP_FOLLOW_BACK,wy=t.y-Math.sin(FP.cam.a)*FP_FOLLOW_BACK;
+  const k=FP.target?.3:1; // ao trocar para a bola atingida, a câmera desliza até ela
+  FP.cam.x+=(wx-FP.cam.x)*k;
+  FP.cam.y+=(wy-FP.cam.y)*k;
   FP.cam.z=FP_H;
 }
 function updateHelp(){
   $('#help').textContent=view==='fp'
-    ?'1ª pessoa: arraste o dedo/mouse para os lados para mirar (ou use ← →). Puxe para baixo para dar força e solte para tacar. No teclado: segure Espaço e solte. A câmera acompanha a bola branca depois da tacada. Vence quem encaçapar 7 bolas.'
+    ?'1ª pessoa: arraste o dedo/mouse para os lados para mirar (ou use ← →). Puxe para baixo para dar força e solte para tacar. No teclado: segure Espaço e solte. Depois da tacada, a câmera acompanha a bola que foi atingida. Vence quem encaçapar 7 bolas.'
     :'Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.';
 }
 function updateViewBtn(){$('#viewtoggle').textContent=view==='fp'?'🎥 Vista de cima':'🎥 1ª pessoa'}
@@ -132,7 +138,7 @@ function drawTop(){
   }
 }
 
-// ---- desenho: 1ª pessoa (câmera atrás da bola branca, projeção em perspectiva no próprio canvas) ----
+// ---- desenho: 1ª pessoa (câmera em perspectiva, desenhada no próprio canvas) ----
 function drawFP(){
   const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#090d1c');bg.addColorStop(.5,'#1b1531');bg.addColorStop(1,'#241a12');
   ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
@@ -328,7 +334,7 @@ function stepPhysics(){
     for(const [x,y] of pockets){
       if(dist(b.x-x,b.y-y)<22){
         snd('pocket');
-        if(b.n===0){FP.following=false;b.x=220;b.y=250;b.vx=b.vy=0} // a câmera para de seguir quando a branca cai
+        if(b.n===0){if(!FP.target)FP.following=false;b.x=220;b.y=250;b.vx=b.vy=0} // branca caiu antes de bater em alguém: a câmera para
         else{b.gone=true;b.vx=b.vy=0;state.potted[state.turn]++}
         break;
       }
@@ -341,7 +347,10 @@ function stepPhysics(){
       const nx=dx/d,ny=dy/d,o=(2*R-d)/2;
       a.x-=nx*o;a.y-=ny*o;b.x+=nx*o;b.y+=ny*o;
       const rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
-      if(rel>0){a.vx-=rel*nx;a.vy-=rel*ny;b.vx+=rel*nx;b.vy+=rel*ny;moving=true;snd('ball',Math.min(.1,.025+rel*.008))}
+      if(rel>0){
+        a.vx-=rel*nx;a.vy-=rel*ny;b.vx+=rel*nx;b.vy+=rel*ny;moving=true;snd('ball',Math.min(.1,.025+rel*.008));
+        if(a.n===0&&!FP.target&&FP.following)FP.target=b; // primeira bola tocada pela branca: a câmera passa a seguir ela
+      }
     }
   }
   return moving;
@@ -356,8 +365,8 @@ function loop(t){
   if(moving)requestAnimationFrame(loop);else endShot();
 }
 function startAnim(){
-  // na 1ª pessoa a câmera começa atrás da bola branca e a acompanha até ela parar ou cair
-  if(state){FP.cam=fpPose();FP.following=true}
+  // na 1ª pessoa a câmera começa atrás da bola branca e depois segue a bola que ela atingir
+  if(state){FP.cam=fpPose();FP.following=true;FP.target=null}
   anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)
 }
 
