@@ -1018,7 +1018,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
       var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       ctx = new AC();
-      mestre = ctx.createGain(); mestre.gain.value = .8; mestre.connect(ctx.destination);
+      mestre = ctx.createGain(); mestre.gain.value = .3; mestre.connect(ctx.destination);
       var len = ctx.sampleRate * 2; rd = ctx.createBuffer(1, len, ctx.sampleRate);
       var d = rd.getChannelData(0); for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       // motor: dente de serra + quadrada uma oitava abaixo, filtradas, com tremor de marcha lenta
