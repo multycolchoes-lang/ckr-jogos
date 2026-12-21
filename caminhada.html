@@ -60,6 +60,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>WASD move &nbsp; Mouse gira a câmera (clique no jogo) &nbsp; Shift corre &nbsp; Espaço pula</p>
     <p>Setas do teclado também giram a câmera. O personagem 3D 152206.glb precisa estar na mesma pasta deste arquivo.</p>
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
+    <p>Há trânsito automático nas ruas, com carros circulando e motoristas visíveis. As calçadas são elevadas e o meio-fio é amarelo; ao subir, cada pneu acompanha a rampa e a carroceria inclina.</p>
     <p>Ao entrar no carro toca uma música clássica no rádio; o motor, a derrapagem e o freio também têm som.</p>
     <p>Ganhe dinheiro: C pede uma corrida de carona (dirigindo), E pede uma entrega (a pé ou de carro), X cancela. Perto de uma casa ou prédio, H compra o imóvel. Imóveis alugados rendem dinheiro a cada 30 s. Tudo fica salvo no navegador.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
@@ -196,6 +197,24 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     r2.rotation.y = Math.PI / 2;
   }
 
+  // ---------- Calçadas elevadas e meio-fio amarelo ----------
+  // Cada quarteirão recebe calçada nos quatro lados. O meio-fio fica na borda da rua.
+  var calcadaMat = PH({ color: 0xb8b5ad });
+  var meioFioMat = new T.MeshStandardMaterial({ color: 0xf2d12e, roughness: .85 });
+  for (var qi = -3; qi < 3; qi++) for (var qj = -3; qj < 3; qj++) {
+    var qx = qi * 80 + 40, qz = qj * 80 + 40;
+    // Lados norte/sul do quarteirão
+    [-1, 1].forEach(function (side) {
+      mesh(new T.BoxGeometry(60, .20, 4.4), calcadaMat, qx, .22, qz + side * 27.6);
+      mesh(new T.BoxGeometry(60, .42, .42), meioFioMat, qx, .21, qz + side * 30.0);
+    });
+    // Lados leste/oeste do quarteirão
+    [-1, 1].forEach(function (side) {
+      mesh(new T.BoxGeometry(4.4, .20, 60), calcadaMat, qx + side * 27.6, .22, qz);
+      mesh(new T.BoxGeometry(.42, .42, 60), meioFioMat, qx + side * 30.0, .21, qz);
+    });
+  }
+
   // ---------- Quarteirões, prédios, palmeiras ----------
   var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
   var O = []; // obstáculos circulares: árvores, postes, pedestres e carro
@@ -265,7 +284,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   for (var i = -3; i < 3; i++) for (var j = -3; j < 3; j++) {
     var bx = 80 * i + 40, bz = 80 * j + 40, parque = (((i + j) % 3) + 3) % 3 == 0;
     mesh(new T.BoxGeometry(60, .12, 60), M(parque ? 0x6aa04c : 0xbdb8ae), bx, .06, bz);
-    [-20, -7, 7, 20].forEach(function (t) { palma(bx + t, bz - 27); palma(bx + t, bz + 27); });
+    [-20, -7, 7, 20].forEach(function (t) { palma(bx + t, bz - 23); palma(bx + t, bz + 23); });
     if (parque) { palma(bx - 8, bz - 6); palma(bx + 9, bz + 7); palma(bx + 2, bz + 12); continue; }
     [[-14, -14], [14, -14], [-14, 14], [14, 14]].forEach(function (o) {
       var cx = bx + o[0], cz = bz + o[1];
@@ -791,7 +810,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   }
 
   // ---------- Carros ----------
-  var CARROS = [], atual = null, carro, rodas = [], frentes = [], esterco = 0, ch = Math.PI / 2, cs = 0, drv = false;
+  var CARROS = [], TRANSITO = [], atual = null, carro, rodas = [], frentes = [], esterco = 0, ch = Math.PI / 2, cs = 0, drv = false;
   var vmax = 38, aceleracao = 18, giroMax = 1.7;   // valores do carro que está sendo dirigido
   var vidro = PH({ color: 0x1c2a38, transparent: true, opacity: .72 });
   // desenha o perfil lateral [z, y] do carro e estica na largura
@@ -889,17 +908,39 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var col = new T.Mesh(new T.CylinderGeometry(Rw * .14, Rw * .14, Rw * 2, 8).rotateX(Math.PI / 2), M(0x15151a));
     col.position.z = Rw; volRoot.add(col);
 
+    // Motorista simples visível dentro dos carros de trânsito. Some quando o jogador dirige.
+    var driverNPC = new T.Group();
+    var peleNPC = new T.Mesh(new T.SphereGeometry(.145, 10, 8), M(0xc58f73));
+    peleNPC.position.set(mo.x, mo.seatTop + .69, mo.sz - .12); driverNPC.add(peleNPC);
+    var cabeloNPC = new T.Mesh(new T.SphereGeometry(.15, 10, 7), M(0x25201d));
+    cabeloNPC.scale.set(1, .48, 1); cabeloNPC.position.set(mo.x, mo.seatTop + .78, mo.sz - .14); driverNPC.add(cabeloNPC);
+    var troncoNPC = new T.Mesh(new T.BoxGeometry(.36, .43, .23), M(0x315b86));
+    troncoNPC.position.set(mo.x, mo.seatTop + .34, mo.sz - .06); driverNPC.add(troncoNPC);
+    function bracoMotorista(x1, y1, z1, x2, y2, z2) {
+      var a = new T.Vector3(x1, y1, z1), b = new T.Vector3(x2, y2, z2), v = b.clone().sub(a);
+      var arm = new T.Mesh(new T.CylinderGeometry(.045, .055, v.length(), 8), M(0xc58f73));
+      arm.position.copy(a.add(b).multiplyScalar(.5));
+      arm.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.normalize());
+      driverNPC.add(arm);
+    }
+    bracoMotorista(mo.x - .17, mo.seatTop + .48, mo.sz, mo.x - .12, mo.seatTop + .30, mo.sz + .43);
+    bracoMotorista(mo.x + .17, mo.seatTop + .48, mo.sz, mo.x + .12, mo.seatTop + .30, mo.sz + .43);
+    g.add(driverNPC);
+
     if (e.extra) e.extra(g);
-    var r = e.r, rg = new T.CylinderGeometry(r, r, .3, 14).rotateZ(Math.PI / 2), rs = [], fs = [];
+    var r = e.r, rg = new T.CylinderGeometry(r, r, .3, 14).rotateZ(Math.PI / 2), rs = [], fs = [], wheelPivots = [];
     [[-1, 1, 1], [1, 1, 1], [-1, -1, 0], [1, -1, 0]].forEach(function (w) {
-      var piv = new T.Group(); piv.position.set(w[0] * (W / 2 - .08), r, w[1] * e.eixo); g.add(piv);
+      var wx = w[0] * (W / 2 - .08), wz = w[1] * e.eixo;
+      var piv = new T.Group(); piv.position.set(wx, r, wz); g.add(piv);
       var rd = new T.Mesh(rg, M(0x111111)); piv.add(rd);
       rd.add(new T.Mesh(new T.BoxGeometry(.32, r * 1.5, .08), M(e.aro)));           // raio, para ver a roda girando
-      rs.push(rd); if (w[2]) fs.push(piv);
+      rs.push(rd); wheelPivots.push({ pivot: piv, x: wx, z: wz, baseY: r, lift: 0 });
+      if (w[2]) fs.push(piv);
     });
     var sb = new T.Mesh(new T.PlaneGeometry(W + .6, L + .4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .3 }));
     sb.position.y = .02; g.add(sb);
-    return { g: g, rodas: rs, frentes: fs, ch: Math.PI / 2, nome: e.nome, hex: e.hex, vmax: e.vmax, acel: e.acel, giro: e.giro,
+    return { g: g, rodas: rs, wheelPivots: wheelPivots, eixo: e.eixo, frentes: fs, driverNPC: driverNPC,
+      ch: Math.PI / 2, nome: e.nome, hex: e.hex, vmax: e.vmax, acel: e.acel, giro: e.giro,
       W: W, L: L, fy: e.fy, volSpin: volSpin,
       mot: { x: mo.x, hipY: hipY, sz: mo.sz, sc: sc, C: C, R: Rw, t: tilt, pitch: pitch },
       luz: { farol: farolMat, stop: stopMat, re: reMat, sprF: sprF, sprS: sprS, sprR: sprR, pool: pool, poolMat: poolMat } };
@@ -944,6 +985,100 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var c = criarCarro(e);
     c.g.position.set(26 + i * 11, .02, 8); c.g.rotation.y = c.ch; scene.add(c.g); CARROS.push(c);
   });
+
+  // ---------- Trânsito automático com motoristas ----------
+  // Carros circulam nas faixas, em sentidos opostos, e reduzem a velocidade se alcançam outro veículo.
+  for (var ti = 0; ti < 10; ti++) {
+    var baseSpec = ESPECS[ti % ESPECS.length];
+    var spec = {};
+    Object.keys(baseSpec).forEach(function (key) { spec[key] = baseSpec[key]; });
+    var tc = criarCarro(spec);
+    tc.traffic = true;
+    tc.axis = ti < 6 ? "x" : "z";
+    tc.dir = (ti % 2 === 0) ? 1 : -1;
+    tc.speed = 6.5 + (ti % 4) * .9;
+    if (tc.axis === "x") {
+      tc.g.position.set(-250 + (ti % 6) * 82, .02, (ti % 2 ? 5 : -5));
+      tc.g.rotation.y = tc.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    } else {
+      var roadX = (ti - 8) * 80 + (ti % 2 ? 5 : -5);
+      tc.g.position.set(roadX, .02, -230 + (ti - 6) * 90);
+      tc.g.rotation.y = tc.dir > 0 ? 0 : Math.PI;
+    }
+    tc.ch = tc.g.rotation.y;
+    scene.add(tc.g); TRANSITO.push(tc);
+  }
+
+  // Altura do passeio: a rampa levanta cada roda separadamente; a carroceria acompanha
+  // com inclinação longitudinal e lateral, simulando a suspensão ao subir o meio-fio.
+  function alturaCalcada(x, z) {
+    var rx = Math.round(x / 80) * 80, rz = Math.round(z / 80) * 80;
+    var dx = Math.abs(x - rx), dz = Math.abs(z - rz), h = 0;
+    function suavizar(a, b, v) {
+      var t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    }
+    // Calçada horizontal: evita elevar nos cruzamentos e fora do trecho construído.
+    if (dx > 10.5 && dx < 69.5 && dz > 9.4 && dz < 15.0) {
+      h = Math.max(h, .30 * suavizar(9.4, 11.6, dz));
+    }
+    // Calçada vertical.
+    if (dz > 10.5 && dz < 69.5 && dx > 9.4 && dx < 15.0) {
+      h = Math.max(h, .30 * suavizar(9.4, 11.6, dx));
+    }
+    return h;
+  }
+  function atualizarSuspensaoCarro(c, dt) {
+    if (!c.wheelPivots || !c.wheelPivots.length) return;
+    c.g.rotation.order = "YXZ";
+    c.g.updateMatrixWorld(true);
+    var frente = 0, traseira = 0, esquerda = 0, direita = 0;
+    c.wheelPivots.forEach(function (w) {
+      var wp = c.g.localToWorld(new T.Vector3(w.x, 0, w.z));
+      var alvo = alturaCalcada(wp.x, wp.z);
+      w.lift += (alvo - w.lift) * Math.min(1, dt * 14);
+      if (w.z > 0) frente += w.lift; else traseira += w.lift;
+      if (w.x > 0) direita += w.lift; else esquerda += w.lift;
+    });
+    frente /= 2; traseira /= 2; direita /= 2; esquerda /= 2;
+    var media = (frente + traseira) / 2, k = Math.min(1, dt * 10);
+    var pitch = -Math.atan((frente - traseira) / (2 * Math.max(.5, c.eixo)));
+    var roll = Math.atan((direita - esquerda) / Math.max(.5, c.W));
+    c.g.position.y += (.02 + media - c.g.position.y) * k;
+    c.g.rotation.x += (pitch - c.g.rotation.x) * k;
+    c.g.rotation.z += (roll - c.g.rotation.z) * k;
+    c.wheelPivots.forEach(function (w) {
+      w.pivot.position.y = w.baseY + w.lift - media
+        + w.z * Math.sin(c.g.rotation.x) - w.x * Math.sin(c.g.rotation.z);
+    });
+  }
+  function atualizarTransito(dt) {
+    TRANSITO.forEach(function (c) {
+      var v = c.speed;
+      // Mantém distância do carro à frente na mesma faixa.
+      TRANSITO.forEach(function (o) {
+        if (o === c || o.axis !== c.axis || o.dir !== c.dir) return;
+        var lateral = c.axis === "x" ? Math.abs(o.g.position.z - c.g.position.z) : Math.abs(o.g.position.x - c.g.position.x);
+        if (lateral > 1.2) return;
+        var gap = c.axis === "x" ? (o.g.position.x - c.g.position.x) * c.dir : (o.g.position.z - c.g.position.z) * c.dir;
+        if (gap > 0 && gap < 10) v = Math.min(v, Math.max(0, (gap - 4) * 1.1));
+      });
+      if (c.axis === "x") {
+        c.g.position.x += c.dir * v * dt;
+        if (c.g.position.x > 285) c.g.position.x = -285;
+        if (c.g.position.x < -285) c.g.position.x = 285;
+        c.g.rotation.y = c.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      } else {
+        c.g.position.z += c.dir * v * dt;
+        if (c.g.position.z > 285) c.g.position.z = -285;
+        if (c.g.position.z < -285) c.g.position.z = 285;
+        c.g.rotation.y = c.dir > 0 ? 0 : Math.PI;
+      }
+      c.driverNPC.visible = !(drv && c === atual);
+      c.rodas.forEach(function (w) { w.rotation.x += c.dir * v * dt / .4; });
+      atualizarSuspensaoCarro(c, dt);
+    });
+  }
   // Faróis de verdade só no carro dirigido (2 SpotLights que acompanham o carro); os outros ganham só a mancha de luz.
   var farolSpots = [-1, 1].map(function () {
     var s = new T.SpotLight(0xfff1cc, 0, 42, .5, .6, 1.1);
@@ -1501,6 +1636,10 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var cx = p.x - c.g.position.x, cz = p.z - c.g.position.z, cd = Math.hypot(cx, cz), cm = r + 2.15;
       if (cd < cm) { hit = true; if (cd < 0.0001) { cx = 1; cd = 1; } p.x += cx / cd * (cm - cd); p.z += cz / cd * (cm - cd); }
     });
+    if (!ignorarCarro) TRANSITO.forEach(function (c) {
+      var cx = p.x - c.g.position.x, cz = p.z - c.g.position.z, cd = Math.hypot(cx, cz), cm = r + 2.25;
+      if (cd < cm) { hit = true; if (cd < .0001) { cx = 1; cd = 1; } p.x += cx / cd * (cm - cd); p.z += cz / cd * (cm - cd); }
+    });
     p.x = Math.max(-250, Math.min(250, p.x));
     p.z = Math.max(-250, Math.min(250, p.z));
     return hit;
@@ -1519,6 +1658,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     mm.fillStyle = "#8d8a84";
     B.forEach(function (b) { mm.fillRect((b[0] - px) * S + w / 2, (b[2] - pz) * S + w / 2, (b[1] - b[0]) * S, (b[3] - b[2]) * S); });
     CARROS.forEach(function (c) { mm.fillStyle = c.hex; mm.fillRect((c.g.position.x - px) * S + w / 2 - 3, (c.g.position.z - pz) * S + w / 2 - 3, 6, 6); });
+    TRANSITO.forEach(function (c) { mm.fillStyle = "#eeeeee"; mm.fillRect((c.g.position.x - px) * S + w / 2 - 2, (c.g.position.z - pz) * S + w / 2 - 2, 4, 4); });
     desenharMiniJogo(px, pz, S, w);
     mm.save(); mm.translate(w / 2, w / 2); mm.rotate(Math.PI - (drv ? ch : olhar));
     mm.fillStyle = "#f2d12e"; mm.strokeStyle = "#000";
@@ -1565,13 +1705,16 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         var df = Math.atan2(dx, dz) - olhar; df = Math.atan2(Math.sin(df), Math.cos(df));
         olhar += df * Math.min(1, dt * 12);
       }
-      if ((keys.Space || jumpBtn) && pos.y <= .13) vy = 7;
-      jumpBtn = false;
-      vy -= 20 * dt; pos.y = Math.max(.12, pos.y + vy * dt); if (pos.y <= .12) vy = 0;
       empurrar(pos, .5);
+      var chao = .12 + Math.max(0, alturaCalcada(pos.x, pos.z) - .10);
+      if ((keys.Space || jumpBtn) && pos.y <= chao + .025) vy = 7;
+      jumpBtn = false;
+      vy -= 20 * dt;
+      pos.y = Math.max(chao, pos.y + vy * dt);
+      if (pos.y <= chao + .001) vy = 0;
       maya.g.position.copy(pos); maya.g.rotation.y = olhar;
       andar(maya, pos.y > .2 ? 0 : vel, dt);
-      sombra.position.set(pos.x, .14, pos.z);
+      sombra.position.set(pos.x, pos.y + .02, pos.z);
       }
 
       // câmera em terceira pessoa
@@ -1593,7 +1736,13 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var txt = (hh < 10 ? "0" : "") + hh + ":" + (mi < 10 ? "0" : "") + mi;
     if (clkEl.textContent !== txt) clkEl.textContent = txt;
     atualizarLuz(hora);
-    CARROS.forEach(function (c) { luzesCarro(c, drv && c === atual, frenando, reAtiva); });
+    CARROS.forEach(function (c) {
+      luzesCarro(c, drv && c === atual, frenando, reAtiva);
+      if (c.driverNPC) c.driverNPC.visible = !(drv && c === atual);
+      atualizarSuspensaoCarro(c, dt);
+    });
+    TRANSITO.forEach(function (c) { luzesCarro(c, false, false, false); });
+    atualizarTransito(dt);
     atualizarSpots();
     atualizarPostes(drv ? carro.position : pos, dt);
     npcs.forEach(function (n) {
@@ -1601,7 +1750,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       if (n.x > n.max || n.x < n.min) n.dir *= -1;
       var npcPos = { x: n.x, z: n.z, owner: n };
       // NPCs também respeitam obstáculos; se bloqueados, invertem a direção.
-      if (empurrar(npcPos, .42, true)) n.dir *= -1;
+      if (empurrar(npcPos, .42, true)) {
+        n.dir *= -1;
+        // Corrige pequenos desvios para manter o pedestre no corredor livre entre árvores e fachadas.
+        npcPos.z = n.z;
+      }
       n.x = npcPos.x; n.z = npcPos.z;
       n.p.g.position.set(n.x, .12, n.z);
       n.p.g.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
