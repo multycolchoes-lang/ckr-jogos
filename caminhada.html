@@ -206,7 +206,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
   var MAT_MEIO_FIO = new T.MeshBasicMaterial({ color: 0xffd400 });
   function faixaMeioFio(cx, cz) {
-    var y = .405, esp = .24, comp = 60.0;
+    var y = .3625, esp = .24, comp = 60.0;
     mesh(new T.BoxGeometry(esp, .035, comp + esp), MAT_MEIO_FIO, cx - 30, y, cz);
     mesh(new T.BoxGeometry(esp, .035, comp + esp), MAT_MEIO_FIO, cx + 30, y, cz);
     mesh(new T.BoxGeometry(comp + esp, .035, esp), MAT_MEIO_FIO, cx, y, cz - 30);
@@ -961,8 +961,39 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     c.g.position.set(26 + i * 11, .02, 8); c.g.rotation.y = c.ch; scene.add(c.g); CARROS.push(c);
   });
 
+  // ---------- Motoristas dos carros do trânsito ----------
+  // Motoristas simples em 3D, sentados no banco esquerdo (+x), com braços voltados ao volante.
+  // São adicionados apenas aos veículos autônomos do trânsito; os carros dirigíveis continuam livres.
+  function colocarMotoristaTransito(c) {
+    var mo = c.mot, g = new T.Group();
+    var pele = M(0xc58f73), cabelo = M(0x292019);
+    var camisaCores = [0x315b83, 0x8b3430, 0x3f7650, 0x777777, 0xd0a33b];
+    var camisa = M(camisaCores[(TRANSITO.length * 3 + 1) % camisaCores.length]);
+    var calca = M(0x242c3a);
+    var x = mo.x, y = mo.hipY, z = mo.sz;
+    // Quadril e tronco ficam apoiados no banco, dentro da cabine.
+    var quadril = new T.Mesh(new T.BoxGeometry(.38 * mo.sc / .6, .20 * mo.sc / .6, .28 * mo.sc / .6), calca);
+    quadril.position.set(x, y + .04, z - .03); g.add(quadril);
+    var tronco = new T.Mesh(new T.BoxGeometry(.43 * mo.sc / .6, .48 * mo.sc / .6, .27 * mo.sc / .6), camisa);
+    tronco.position.set(x, y + .36 * mo.sc / .6, z - .04); g.add(tronco);
+    var cabeca = new T.Mesh(new T.SphereGeometry(.17 * mo.sc / .6, 12, 9), pele);
+    cabeca.position.set(x, y + .72 * mo.sc / .6, z - .015); g.add(cabeca);
+    var cabeloTopo = new T.Mesh(new T.SphereGeometry(.175 * mo.sc / .6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), cabelo);
+    cabeloTopo.position.set(x, y + .735 * mo.sc / .6, z - .025); g.add(cabeloTopo);
+    // Braços inclinados para a frente, aproximando as mãos do volante.
+    [-1, 1].forEach(function (side) {
+      var braco = new T.Mesh(new T.BoxGeometry(.115 * mo.sc / .6, .38 * mo.sc / .6, .13 * mo.sc / .6), camisa);
+      braco.position.set(x + side * .19 * mo.sc / .6, y + .40 * mo.sc / .6, z + .19 * mo.sc / .6);
+      braco.rotation.x = -0.85; g.add(braco);
+      var mao = new T.Mesh(new T.SphereGeometry(.055 * mo.sc / .6, 8, 6), pele);
+      mao.position.set(x + side * .18 * mo.sc / .6, y + .43 * mo.sc / .6, z + .37 * mo.sc / .6); g.add(mao);
+    });
+    c.g.add(g);
+    c.motorista = g;
+  }
+
   // ---------- Trânsito da cidade: carros circulando pelas ruas ----------
-  // Os carros do trânsito usam os mesmos modelos, rodas, suspensão e faróis.
+  // Os carros do trânsito usam os mesmos modelos, rodas, suspensão, faróis e agora motoristas.
   // Eles não podem ser escolhidos para dirigir; continuam circulando pelas vias.
   var TRANSITO = [];
   function criarTransito(qtd) {
@@ -992,6 +1023,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       scene.add(c.g);
       CARROS.push(c);
       TRANSITO.push(c);
+      colocarMotoristaTransito(c);
     }
   }
   criarTransito(22);
@@ -1636,14 +1668,27 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var dentroCalcada = Math.abs(x - bx) <= 30.02 && Math.abs(z - bz) <= 30.02;
     return dentroCalcada ? ALTURA_CALCADA : ALTURA_RUA;
   }
+  // A roda ocupa uma área, não apenas um ponto. Amostramos o contorno do pneu
+  // para iniciar a subida assim que sua borracha alcança a calçada, evitando
+  // que a metade do pneu fique enterrada enquanto o centro ainda está na rua.
+  function alturaSobRoda(x, z, raio) {
+    var h = alturaPiso(x, z), n = 12;
+    for (var i = 0; i < n; i++) {
+      var a = i * Math.PI * 2 / n;
+      h = Math.max(h, alturaPiso(x + Math.cos(a) * raio, z + Math.sin(a) * raio));
+    }
+    return h;
+  }
   function atualizarSuspensao(c, dt) {
     var frente = 0, tras = 0, esquerda = 0, direita = 0;
     c.g.updateMatrixWorld(true);
     c.susp.forEach(function (w) {
       var wp = c.g.localToWorld(new T.Vector3(w.x, 0, w.z));
-      var alvo = Math.max(0, alturaPiso(wp.x, wp.z) - ALTURA_RUA);
-      // Amortecedor: subida firme, retorno suave, sem saltos bruscos.
-      var k = alvo > w.lift ? 15 : 7;
+      // Margem extra de 8 cm: o pneu começa a subir antes de atravessar o meio-fio.
+      var raioContato = w.baseY + .08;
+      var alvo = Math.max(0, alturaSobRoda(wp.x, wp.z, raioContato) - ALTURA_RUA);
+      // Subida rápida para não deixar o pneu atravessar a quina; descida amortecida.
+      var k = alvo > w.lift ? 28 : 9;
       w.lift += (alvo - w.lift) * Math.min(1, dt * k);
       if (w.z > 0) frente += w.lift; else tras += w.lift;
       if (w.x < 0) esquerda += w.lift; else direita += w.lift;
