@@ -38,6 +38,9 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 #missao{background:rgba(10,18,24,.78);border-left:4px solid #2fd0ff;padding:4px 12px;font-weight:700;font-size:15px;text-align:center;display:none;max-width:60vw}
 #toast{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);background:rgba(242,209,46,.95);color:#1a1709;padding:10px 18px;font-weight:700;font-size:18px;display:none;text-align:center;max-width:80vw;pointer-events:none}
 #acoes{position:absolute;left:14px;top:236px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+#camBtn{position:absolute;top:12px;left:14px;z-index:5}
+.cb-l{display:inline}
+@media (max-width:600px){.cb-l{display:none}#camBtn{padding:6px 9px}}
 @media (max-width:600px){#ov h1{font-size:26px}#ov p{font-size:14px;margin:0 0 6px}#ov button{width:100%;max-width:320px}}
 @media (max-width:600px){#hud2{left:132px;transform:none;align-items:flex-start;max-width:calc(100vw - 146px)}#din{font-size:15px}#missao{max-width:none;font-size:13px}#acoes{top:176px}}
 </style>
@@ -46,6 +49,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 <div id="st">
   <div id="top">FORTALEZA NOVA &nbsp; <span id="clk">8:45</span></div>
   <a id="menu" href="index.html">← Menu</a>
+  <div class="rb" id="camBtn" title="Trocar câmera (V)">📷 1ª<span class="cb-l"> pessoa</span></div>
   <canvas id="mm" width="170" height="170"></canvas>
   <div id="jb"></div><div id="jk"></div>
   <div class="btn" id="bj">Pular</div><div class="btn" id="br">Correr</div><div class="btn" id="bf">Carro</div>
@@ -62,6 +66,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     <p>Chegue perto de um carro (Ferrari, Camaro, Creta ou BMW Z4) e aperte F (ou o botão Carro) para entrar e sair. Dirigindo: W acelera, S freia e dá ré, A/D viram.</p>
     <p>Ao entrar no carro toca uma música clássica no rádio; o motor, a derrapagem e o freio também têm som.</p>
     <p>Ganhe dinheiro: C pede uma corrida de carona (dirigindo), E pede uma entrega (a pé ou de carro), X cancela. Perto de uma casa ou prédio, H compra o imóvel. Imóveis alugados rendem dinheiro a cada 30 s. Tudo fica salvo no navegador.</p>
+    <p>Câmera: o botão 📷 no canto superior esquerdo (ou a tecla V) troca entre 3ª pessoa e 1ª pessoa, a pé ou dirigindo. A escolha fica salva.</p>
     <p>No celular: arraste o dedo na metade esquerda para andar e na direita para girar a câmera.</p>
     <p>O horário do jogo é o de Fortaleza (UTC-3): de noite o céu escurece, os postes acendem e os carros acendem os faróis. Ao frear acende o stop vermelho e, ao dar ré, a luz de ré.</p>
     <p>O personagem mantém as cores originais do modelo 3D. Com o mouse travado, aperte Esc para liberá-lo.</p>
@@ -1387,6 +1392,23 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   })();
   carregar();
 
+  // ---------- Câmera: 3ª pessoa (padrão) ou 1ª pessoa ----------
+  // 1ª pessoa: a pé, os olhos ficam na altura da cabeça do personagem; dirigindo, ficam no banco do motorista.
+  // O corpo do personagem some enquanto a câmera está dentro dele.
+  var fpCam = false, btCam = document.getElementById("camBtn"), fpPref = false;
+  try { fpPref = localStorage.getItem("maya_fenix_cam") === "1"; } catch (e) {}
+  function limitePit(v) { return fpCam ? Math.max(-1.3, Math.min(1.3, v)) : Math.max(.05, Math.min(1.25, v)); }
+  function alternarCamera() {
+    fpCam = !fpCam;
+    cam.fov = fpCam ? 75 : 62; cam.updateProjectionMatrix();
+    pit = fpCam ? 0 : .28;
+    btCam.innerHTML = fpCam ? '📷 3ª<span class="cb-l"> pessoa</span>' : '📷 1ª<span class="cb-l"> pessoa</span>';
+    try { localStorage.setItem("maya_fenix_cam", fpCam ? "1" : "0"); } catch (e) {}
+    aviso(fpCam ? "Câmera em 1ª pessoa" : "Câmera em 3ª pessoa", 1.5);
+  }
+  btCam.addEventListener("click", alternarCamera);
+  btCam.addEventListener("touchstart", function (e) { alternarCamera(); e.preventDefault(); }, { passive: false });
+
   // ---------- Controles ----------
   var keys = {}, yaw = 0, pit = .28, started = false;
   var joy = { x: 0, y: 0 }, runBtn = false, jumpBtn = false;
@@ -1399,6 +1421,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   document.getElementById("go").onclick = function () {
     document.getElementById("ov").style.display = "none";
     started = true;
+    if (fpPref && !fpCam) alternarCamera();   // lembra a câmera escolhida da última vez
     som.init();      // libera o áudio (o navegador exige um clique do usuário)
     trava();
   };
@@ -1409,11 +1432,12 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     if (!started) return;
     if (document.pointerLockElement || e.buttons) {
       yaw -= e.movementX * .003;
-      pit = Math.max(.05, Math.min(1.25, pit + e.movementY * .003));
+      pit = limitePit(pit + e.movementY * .003);
     }
   });
   addEventListener("keydown", function (e) { keys[e.code] = 1; if (e.code == "Space") e.preventDefault(); if (e.code == "KeyF" && !e.repeat) alternarCarro(); if (e.code == "Digit1" && !e.repeat) proximaCamisa(); if (e.code == "Digit2" && !e.repeat) alternarBone();
     if (e.repeat) return;
+    if (e.code == "KeyV") alternarCamera();
     if (e.code == "KeyC") pedirCarona(); if (e.code == "KeyE") pedirEntrega(); if (e.code == "KeyX") cancelarJob(); if (e.code == "KeyH") comprar(); });
   addEventListener("keyup", function (e) { keys[e.code] = 0; });
 
@@ -1446,7 +1470,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         jk.style.left = (jo.x + dx * f - 25) + "px"; jk.style.top = (jo.y + dy * f - 25) + "px";
       } else if (t.identifier === tl) {
         yaw -= (t.clientX - lp.x) * .006;
-        pit = Math.max(.05, Math.min(1.25, pit + (t.clientY - lp.y) * .006));
+        pit = limitePit(pit + (t.clientY - lp.y) * .006);
         lp = { x: t.clientX, y: t.clientY };
       }
     }
@@ -1549,7 +1573,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         carro.rotation.y = ch;
         rodas.forEach(function (r) { r.rotation.x += cs * dt / .4; });
         var dy = (ch + Math.PI) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        if (Math.abs(cs) > 2) yaw += dy * Math.min(1, dt * 1.8);
+        if (Math.abs(cs) > 2) yaw += dy * Math.min(1, dt * (fpCam ? 6 : 1.8));
         frenando = ac < -.1 && cs > .5; reAtiva = ac < -.1 && cs <= .3;
         som.atualizar(dt, cs, vmax, ac, dir, frenando, esterco);   // som: motor, derrapagem, freio e música
         var psi = esterco * 2.0; atual.volSpin.rotation.z = -psi; posarMotorista(psi);
@@ -1576,8 +1600,20 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
 
       // câmera em terceira pessoa
       var f = drv ? carro.position : pos, dist = drv ? 9.5 : 5.2;
-      cam.position.set(f.x + Math.sin(yaw) * Math.cos(pit) * dist, f.y + (drv ? 1.8 : 1.7) + Math.sin(pit) * dist, f.z + Math.cos(yaw) * Math.cos(pit) * dist);
-      cam.lookAt(f.x, f.y + (drv ? 1 : 1.5), f.z);
+      if (fpCam) {
+        var eye;
+        if (drv) {                                       // olhos do motorista, dentro do carro
+          var mo = atual.mot;
+          carro.updateMatrixWorld(true);
+          eye = carro.localToWorld(new T.Vector3(mo.x, mo.hipY + .95 * mo.sc, mo.sz + .05));
+        } else eye = new T.Vector3(pos.x, pos.y + 2.05, pos.z);
+        cam.position.copy(eye);
+        cam.lookAt(eye.x - Math.sin(yaw) * Math.cos(pit), eye.y - Math.sin(pit), eye.z - Math.cos(yaw) * Math.cos(pit));
+        maya.g.visible = false; sombra.visible = false;  // sem corpo na frente da câmera
+      } else {
+        cam.position.set(f.x + Math.sin(yaw) * Math.cos(pit) * dist, f.y + (drv ? 1.8 : 1.7) + Math.sin(pit) * dist, f.z + Math.cos(yaw) * Math.cos(pit) * dist);
+        cam.lookAt(f.x, f.y + (drv ? 1 : 1.5), f.z);
+      }
       var perto = drv ? null : carroPerto(), partes = [], im = imovelProximo(f);
       if (drv) partes.push(touch ? "Toque em Carro para sair" : "F  sair do " + atual.nome);
       else if (perto) partes.push(touch ? "Toque em Carro para entrar: " + perto.nome : "F  entrar no " + perto.nome);
