@@ -202,7 +202,16 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   }
 
   // ---------- Quarteirões, prédios, palmeiras ----------
+  // Calçadas: blocos entre as ruas, centros em 80*k + 40. Faixa amarela contínua no meio-fio.
   var B = []; // colisões dos prédios: [minX, maxX, minZ, maxZ]
+  var MAT_MEIO_FIO = new T.MeshBasicMaterial({ color: 0xffd400 });
+  function faixaMeioFio(cx, cz) {
+    var y = .405, esp = .24, comp = 60.0;
+    mesh(new T.BoxGeometry(esp, .035, comp + esp), MAT_MEIO_FIO, cx - 30, y, cz);
+    mesh(new T.BoxGeometry(esp, .035, comp + esp), MAT_MEIO_FIO, cx + 30, y, cz);
+    mesh(new T.BoxGeometry(comp + esp, .035, esp), MAT_MEIO_FIO, cx, y, cz - 30);
+    mesh(new T.BoxGeometry(comp + esp, .035, esp), MAT_MEIO_FIO, cx, y, cz + 30);
+  }
   var O = []; // obstáculos circulares: árvores, postes, pedestres e carro
   var wc = document.createElement("canvas"); wc.width = wc.height = 64;
   var wg = wc.getContext("2d");
@@ -270,6 +279,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   for (var i = -3; i < 3; i++) for (var j = -3; j < 3; j++) {
     var bx = 80 * i + 40, bz = 80 * j + 40, parque = (((i + j) % 3) + 3) % 3 == 0;
     mesh(new T.BoxGeometry(60, .38, 60), M(parque ? 0x6aa04c : 0xbdb8ae), bx, .19, bz);
+    faixaMeioFio(bx, bz);
     [-20, -7, 7, 20].forEach(function (t) { palma(bx + t, bz - 27); palma(bx + t, bz + 27); });
     if (parque) { palma(bx - 8, bz - 6); palma(bx + 9, bz + 7); palma(bx + 2, bz + 12); continue; }
     [[-14, -14], [14, -14], [-14, 14], [14, 14]].forEach(function (o) {
@@ -781,9 +791,9 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     });
   }
   carregarPersonagem();
-  var pos = new T.Vector3(26, .12, 13), olhar = 0, vy = 0;
+  var pos = new T.Vector3(26, .42, 13), olhar = 0, vy = 0;
   var sombra = mesh(new T.CircleGeometry(.6, 12).rotateX(-Math.PI / 2),
-    new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35 }), 0, .14, 0);
+    new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .35 }), 0, .40, 0);
 
   var npcs = [];
   for (var n = 0; n < 55; n++) {
@@ -1619,9 +1629,11 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
   // Cada roda detecta a superfície individualmente: a dianteira sobe primeiro,
   // a carroceria inclina e as traseiras acompanham quando chegam ao passeio.
   var ALTURA_RUA = .02, ALTURA_CALCADA = .38;
+  // Os quarteirões/calçadas têm centro em 40 + 80*k, não em 80*k (centro das ruas).
   function alturaPiso(x, z) {
-    var bx = Math.round(x / 80) * 80, bz = Math.round(z / 80) * 80;
-    var dentroCalcada = Math.abs(x - bx) <= 30 && Math.abs(z - bz) <= 30;
+    var bx = Math.round((x - 40) / 80) * 80 + 40;
+    var bz = Math.round((z - 40) / 80) * 80 + 40;
+    var dentroCalcada = Math.abs(x - bx) <= 30.02 && Math.abs(z - bz) <= 30.02;
     return dentroCalcada ? ALTURA_CALCADA : ALTURA_RUA;
   }
   function atualizarSuspensao(c, dt) {
@@ -1639,8 +1651,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     var media = c.susp.reduce(function (a, w) { return a + w.lift; }, 0) / c.susp.length;
     // A carroceria acompanha a altura média das rodas; inclinação pequena e natural.
     var f = frente / 2, t = tras / 2, e = esquerda / 2, d = direita / 2;
-    var alvoPitch = Math.max(-.13, Math.min(.13, (t - f) * .42));
-    var alvoRoll = Math.max(-.11, Math.min(.11, (e - d) * .42));
+    var alvoPitch = Math.max(-.20, Math.min(.20, (t - f) * .58));
+    var alvoRoll = Math.max(-.16, Math.min(.16, (e - d) * .58));
     c.g.position.y += ((ALTURA_RUA + media) - c.g.position.y) * Math.min(1, dt * 12);
     c.g.rotation.x += (alvoPitch - c.g.rotation.x) * Math.min(1, dt * 7);
     c.g.rotation.z += (alvoRoll - c.g.rotation.z) * Math.min(1, dt * 7);
@@ -1708,13 +1720,24 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         var df = Math.atan2(dx, dz) - olhar; df = Math.atan2(Math.sin(df), Math.cos(df));
         olhar += df * Math.min(1, dt * 12);
       }
-      if ((keys.Space || jumpBtn) && pos.y <= .13) vy = 7;
+      // Os pés acompanham a altura real da rua ou da calçada.
+      var pisoMaya = alturaPiso(pos.x, pos.z), baseMaya = pisoMaya + .035;
+      if ((keys.Space || jumpBtn) && pos.y <= baseMaya + .035) vy = 7;
       jumpBtn = false;
-      vy -= 20 * dt; pos.y = Math.max(.12, pos.y + vy * dt); if (pos.y <= .12) vy = 0;
+      if (vy > 0 || pos.y > baseMaya + .06) {
+        vy -= 20 * dt;
+        pos.y += vy * dt;
+        if (pos.y <= baseMaya) { pos.y = baseMaya; vy = 0; }
+      } else {
+        vy = 0;
+        pos.y += (baseMaya - pos.y) * Math.min(1, dt * 18);
+      }
       empurrar(pos, .5);
+      pisoMaya = alturaPiso(pos.x, pos.z);
+      if (vy <= 0 && pos.y < pisoMaya + .035) pos.y = pisoMaya + .035;
       maya.g.position.copy(pos); maya.g.rotation.y = olhar;
-      andar(maya, pos.y > .2 ? 0 : vel, dt);
-      sombra.position.set(pos.x, .14, pos.z);
+      andar(maya, pos.y > pisoMaya + .22 ? 0 : vel, dt);
+      sombra.position.set(pos.x, pisoMaya + .025, pos.z);
       }
 
       // câmera em terceira pessoa
@@ -1759,7 +1782,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       // NPCs também respeitam obstáculos; se bloqueados, invertem a direção.
       if (empurrar(npcPos, .42, true)) n.dir *= -1;
       n.x = npcPos.x; n.z = npcPos.z;
-      n.p.g.position.set(n.x, .12, n.z);
+      n.p.g.position.set(n.x, alturaPiso(n.x, n.z) + .035, n.z);
       n.p.g.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       andar(n.p, 1.4, dt);
     });
