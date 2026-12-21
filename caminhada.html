@@ -1101,7 +1101,7 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
       var f = (24 + vmx * .45) * (1 + rpm * 2.6);
       alvo(mot.o1.frequency, f, .05); alvo(mot.o2.frequency, f * .5, .05);
       alvo(mot.f.frequency, 350 + rpm * 1600 + gas * 400, .05);
-      alvo(mot.g.gain, .10 + .14 * rpm + .06 * gas, .06);
+      alvo(mot.g.gain, (.10 + .14 * rpm + .06 * gas) * .5, .06);
       // derrapagem: curva forte em alta velocidade, ou arrancada com o pneu patinando
       var giro = Math.abs(esterc);
       var der = (av > 14 && giro > .25) ? Math.min(1, (av - 14) / 12) * Math.min(1, (giro - .25) / .2) : 0;
