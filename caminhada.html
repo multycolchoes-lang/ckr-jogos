@@ -895,16 +895,17 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     col.position.z = Rw; volRoot.add(col);
 
     if (e.extra) e.extra(g);
-    var r = e.r, rg = new T.CylinderGeometry(r, r, .3, 14).rotateZ(Math.PI / 2), rs = [], fs = [];
+    var r = e.r, rg = new T.CylinderGeometry(r, r, .3, 14).rotateZ(Math.PI / 2), rs = [], fs = [], susp = [];
     [[-1, 1, 1], [1, 1, 1], [-1, -1, 0], [1, -1, 0]].forEach(function (w) {
       var piv = new T.Group(); piv.position.set(w[0] * (W / 2 - .08), r, w[1] * e.eixo); g.add(piv);
+      susp.push({ pivot: piv, x: w[0] * (W / 2 - .08), z: w[1] * e.eixo, baseY: r, lift: 0 });
       var rd = new T.Mesh(rg, M(0x111111)); piv.add(rd);
       rd.add(new T.Mesh(new T.BoxGeometry(.32, r * 1.5, .08), M(e.aro)));           // raio, para ver a roda girando
       rs.push(rd); if (w[2]) fs.push(piv);
     });
     var sb = new T.Mesh(new T.PlaneGeometry(W + .6, L + .4).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .3 }));
     sb.position.y = .02; g.add(sb);
-    return { g: g, rodas: rs, frentes: fs, ch: Math.PI / 2, nome: e.nome, hex: e.hex, vmax: e.vmax, acel: e.acel, giro: e.giro,
+    return { g: g, rodas: rs, frentes: fs, susp: susp, ch: Math.PI / 2, nome: e.nome, hex: e.hex, vmax: e.vmax, acel: e.acel, giro: e.giro,
       W: W, L: L, fy: e.fy, volSpin: volSpin,
       mot: { x: mo.x, hipY: hipY, sz: mo.sz, sc: sc, C: C, R: Rw, t: tilt, pitch: pitch },
       luz: { farol: farolMat, stop: stopMat, re: reMat, sprF: sprF, sprS: sprS, sprR: sprR, pool: pool, poolMat: poolMat } };
@@ -993,6 +994,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     if (!started) return;
     if (drv) {
       atual.ch = ch; drv = false;
+      atual.g.rotation.x = 0; atual.g.rotation.z = 0; atual.g.position.y = .02;
+      atual.susp.forEach(function (w) { w.lift = 0; w.pivot.position.y = w.baseY; });
       pos.set(carro.position.x + Math.cos(ch) * 3, .12, carro.position.z - Math.sin(ch) * 3);
       cs = 0; esterco = 0; frentes.forEach(function (p) { p.rotation.y = 0; });
       som.sair();                                   // som: desliga motor e música
@@ -1558,6 +1561,39 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
     return Math.abs((hx * Math.sin(ch) + hz * Math.cos(ch)) / len);
   }
 
+  // ---------- Suspensão e subida de calçadas ----------
+  // As ruas ficam na altura Y=.02 e as calçadas/quarteirões na altura Y=.12.
+  // Cada roda detecta a superfície individualmente: a dianteira sobe primeiro,
+  // a carroceria inclina e as traseiras acompanham quando chegam ao passeio.
+  var ALTURA_RUA = .02, ALTURA_CALCADA = .12;
+  function alturaPiso(x, z) {
+    var bx = Math.round(x / 80) * 80, bz = Math.round(z / 80) * 80;
+    var dentroCalcada = Math.abs(x - bx) <= 30 && Math.abs(z - bz) <= 30;
+    return dentroCalcada ? ALTURA_CALCADA : ALTURA_RUA;
+  }
+  function atualizarSuspensao(c, dt) {
+    var frente = 0, tras = 0, esquerda = 0, direita = 0;
+    c.g.updateMatrixWorld(true);
+    c.susp.forEach(function (w) {
+      var wp = c.g.localToWorld(new T.Vector3(w.x, 0, w.z));
+      var alvo = Math.max(0, alturaPiso(wp.x, wp.z) - ALTURA_RUA);
+      // Amortecedor: subida firme, retorno suave, sem saltos bruscos.
+      var k = alvo > w.lift ? 15 : 7;
+      w.lift += (alvo - w.lift) * Math.min(1, dt * k);
+      if (w.z > 0) frente += w.lift; else tras += w.lift;
+      if (w.x < 0) esquerda += w.lift; else direita += w.lift;
+    });
+    var media = c.susp.reduce(function (a, w) { return a + w.lift; }, 0) / c.susp.length;
+    // A carroceria acompanha a altura média das rodas; inclinação pequena e natural.
+    var f = frente / 2, t = tras / 2, e = esquerda / 2, d = direita / 2;
+    var alvoPitch = Math.max(-.055, Math.min(.055, (t - f) * .20));
+    var alvoRoll = Math.max(-.045, Math.min(.045, (e - d) * .20));
+    c.g.position.y += ((ALTURA_RUA + media) - c.g.position.y) * Math.min(1, dt * 9);
+    c.g.rotation.x += (alvoPitch - c.g.rotation.x) * Math.min(1, dt * 7);
+    c.g.rotation.z += (alvoRoll - c.g.rotation.z) * Math.min(1, dt * 7);
+    c.susp.forEach(function (w) { w.pivot.position.y = w.baseY + w.lift - media; });
+  }
+
   // ---------- Minimapa ----------
   var mm = document.getElementById("mm").getContext("2d");
   function minimapa() {
@@ -1596,7 +1632,8 @@ button.pbtn.sel{border-color:#f2d12e;background:rgba(242,209,46,.22)}
         ch += dir * giroMax * dt * Math.max(-1, Math.min(1, cs / 8));
         carro.position.x += Math.sin(ch) * cs * dt; carro.position.z += Math.cos(ch) * cs * dt;
         var impacto = empurrarCarro(carro.position);
-        if (impacto > 0) cs *= 1 - .4 * impacto;   // de frente freia; de raspão desliza
+        if (impacto > 0) cs *= 1 - .4 * impacto;
+        atualizarSuspensao(atual, dt);   // de frente freia; de raspão desliza
         esterco += (dir * .5 - esterco) * Math.min(1, dt * 8);
         frentes.forEach(function (p) { p.rotation.y = esterco; });
         carro.rotation.y = ch;
