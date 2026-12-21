@@ -23,6 +23,8 @@
 const cv=document.querySelector('#table'),ctx=cv.getContext('2d');
 cv.style.touchAction='none'; // o dedo arrasta a mira sem rolar a página
 let state=null,host=false,solo=false,cpu=false,aiTimer=null,drag=null,anim=false,spectating=false,pendingFinal=null,shotPot=0,lastT=0,acc=0;
+// Replay automático: grava a tacada e reproduz em câmera lenta quando alguma bola cai.
+let shotReplayFrames=[],shotHadPot=false,replayActive=false,replayLabelTimer=null;
 let mode='classic',turnLeft=0,turnTimer=null,timerRunning=false,level=0;
 const TURN_SECS=20;
 const W=900,H=500,R=13,STEP=1000/60,pockets=[[25,25],[450,18],[875,25],[25,475],[450,482],[875,475]];
@@ -334,6 +336,7 @@ function stepPhysics(){
     for(const [x,y] of pockets){
       if(dist(b.x-x,b.y-y)<22){
         snd('pocket');
+        shotHadPot=true; // inclui a branca e todas as bolas coloridas
         if(b.n===0){if(!FP.target)FP.following=false;b.x=220;b.y=250;b.vx=b.vy=0} // branca caiu antes de bater em alguém: a câmera para
         else{b.gone=true;b.vx=b.vy=0;state.potted[state.turn]++}
         break;
@@ -362,12 +365,52 @@ function loop(t){
   while(acc>=STEP&&moving){acc-=STEP;moving=stepPhysics()}
   updateFollow();
   draw();
+  // Guarda o estado visual de cada instante da tacada. O replay é local em cada tela,
+  // portanto funciona também quando os dois jogadores estão online.
+  captureReplayFrame();
   if(moving)requestAnimationFrame(loop);else endShot();
+}
+function cloneGameState(){return JSON.parse(JSON.stringify(state))}
+function captureReplayFrame(){
+  if(!state)return;
+  if(shotReplayFrames.length>=1200)shotReplayFrames.shift();
+  shotReplayFrames.push({state:cloneGameState(),cam:FP.cam?{x:FP.cam.x,y:FP.cam.y,z:FP.cam.z,a:FP.cam.a}:null});
 }
 function startAnim(){
   // na 1ª pessoa a câmera começa atrás da bola branca e depois segue a bola que ela atingir
   if(state){FP.cam=fpPose();FP.following=true;FP.target=null}
+  shotReplayFrames=[];shotHadPot=false;replayActive=false;
+  captureReplayFrame();
   anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)
+}
+function playShotReplay(onComplete){
+  if(!shotHadPot||shotReplayFrames.length<3){onComplete();return}
+  replayActive=true;anim=true;
+  const frames=shotReplayFrames.slice();
+  const finalState=cloneGameState();
+  let index=0,last=0,accum=0;
+  // 30 quadros por segundo usando a gravação de aproximadamente 60 fps = meia velocidade.
+  function replayFrame(now){
+    if(!replayActive)return;
+    if(!last)last=now;
+    accum+=Math.min(100,now-last);last=now;
+    while(accum>=1000/30&&index<frames.length-1){accum-=1000/30;index++}
+    const frame=frames[index];
+    state=frame.state;
+    if(frame.cam){FP.cam={...frame.cam};FP.following=false;FP.target=null}
+    draw();
+    ctx.save();
+    ctx.fillStyle='rgba(5,10,22,.78)';ctx.fillRect(W/2-105, H-48, 210, 32);
+    ctx.fillStyle='#fff';ctx.font='bold 17px Arial';ctx.textAlign='center';ctx.fillText('▶ REPLAY • CÂMERA LENTA',W/2,H-27);
+    ctx.restore();
+    if(index<frames.length-1)requestAnimationFrame(replayFrame);
+    else{
+      replayActive=false;anim=false;state=finalState;
+      shotReplayFrames=[];shotHadPot=false;
+      onComplete();
+    }
+  }
+  requestAnimationFrame(replayFrame);
 }
 
 function resolveTurn(){
@@ -382,7 +425,7 @@ function resolveTurn(){
   if(state.potted[state.turn]>=7){state.winner=state.turn;window.CKRSound?.play('win')}
   else if(!scored)state.turn=1-state.turn; // quem encaçapa joga de novo
 }
-function endShot(){
+function finishShotAfterReplay(){
   anim=false;
   if(spectating){ // quem assiste usa o estado oficial enviado por quem tacou
     spectating=false;
@@ -392,6 +435,11 @@ function endShot(){
   resolveTurn();fpReset();updateHud();gameSendState(state);
   startTurnTimer();
   maybeAI();
+}
+function endShot(){
+  // Se qualquer bola caiu, todos assistem ao replay antes de liberar a próxima jogada.
+  if(shotHadPot){playShotReplay(finishShotAfterReplay);return}
+  shotReplayFrames=[];finishShotAfterReplay();
 }
 
 // ---- adversário controlado pelo computador ----
