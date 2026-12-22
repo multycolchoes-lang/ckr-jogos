@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>50 Andares: A Fuga</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#10161c;color:#eef1f0;font:700 16px Arial,sans-serif;touch-action:none;user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:0;left:0;right:0;padding:10px 14px;background:#0b5d46;border-bottom:4px solid #fff;font-size:20px}
+#mm{position:fixed;right:10px;top:60px;width:175px;height:175px;border:2px solid #fff;background:#000}
+#msg{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#000c;padding:8px 16px;text-align:center;width:max-content;max-width:90vw}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#10161cee;text-align:center;padding:20px}
+button{font:inherit;border:0;background:#ffcc33;color:#111;padding:12px 26px;margin:6px;cursor:pointer}
+#pad{position:fixed;left:10px;bottom:10px;display:none}
+#pad button{width:54px;height:44px;padding:0;margin:2px;opacity:.8}
+@media(pointer:coarse){#pad{display:block}#mm{width:120px;height:120px}}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<canvas id="mm" width="175" height="175"></canvas>
+<div id="msg"></div>
+<div id="pad">
+  <div><button data-k="ArrowLeft">↶</button><button data-k="KeyW">▲</button><button data-k="ArrowRight">↷</button></div>
+  <div><button data-k="KeyA">◀</button><button data-k="KeyS">▼</button><button data-k="KeyD">▶</button></div>
+</div>
+<div id="ov">
+  <h1 id="tit">50 Andares: A Fuga</h1>
+  <p id="txt">Você está no topo de um prédio gigante. Ache as chaves, abra a porta da escada e desça até a saída no 1º andar.<br>WASD anda, mouse ou setas olham, Shift corre.</p>
+  <div><button id="go">Jogar</button><button id="novo">Recomeçar do 50º</button></div>
+  <p><a href="index.html" style="color:#ffcc33">Voltar aos jogos</a></p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+var N = 35, C = 4, H = 4.5;               // tamanho do andar (N ímpar), célula e altura
+var $ = function (i) { return document.getElementById(i); };
+var andar = 50, tempo = 0;
+try { var s = JSON.parse(localStorage.getItem("fuga50")); if (s) { andar = s.andar; tempo = s.tempo; } } catch (e) {}
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x10161c);
+scene.fog = new THREE.Fog(0x10161c, 10, 55);
+var cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .1, 100);
+cam.rotation.order = "YXZ";
+var ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+document.body.prepend(ren.domElement);
+addEventListener("resize", function () { ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445055, .75));
+var luz = new THREE.PointLight(0xfff0d0, .6, 22); scene.add(luz);
+
+function textura(w, h, fn, rep) {
+  var c = document.createElement("canvas"); c.width = w; c.height = h; fn(c.getContext("2d"));
+  var t = new THREE.CanvasTexture(c);
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); }
+  return t;
+}
+// lojas fechadas: porta de enrolar + letreiro
+var lojas = [["MODA SOL", "#a63d40"], ["CALÇADOS", "#2d5d8c"], ["LIVRARIA", "#6b4c8a"], ["ELETRÔNICOS", "#2f7d5b"], ["BRINQUEDOS", "#c0701f"]].map(function (l) {
+  return new THREE.MeshLambertMaterial({ map: textura(256, 288, function (g) {
+    g.fillStyle = "#cfc8ba"; g.fillRect(0, 0, 256, 288);
+    g.fillStyle = l[1]; g.fillRect(10, 18, 236, 52);
+    g.fillStyle = "#fff"; g.font = "bold 28px Arial"; g.textAlign = "center"; g.fillText(l[0], 128, 54);
+    g.fillStyle = "#777f85"; g.fillRect(18, 82, 220, 206);
+    g.fillStyle = "#5c6368"; for (var y = 90; y < 288; y += 14) g.fillRect(18, y, 220, 4);
+    g.fillStyle = "#ffcc33"; g.fillRect(70, 170, 116, 34);
+    g.fillStyle = "#111"; g.font = "bold 22px Arial"; g.fillText("FECHADO", 128, 195);
+  }) });
+});
+function plano(mat, y, rx) {
+  var m = new THREE.Mesh(new THREE.PlaneGeometry(N * C, N * C), mat);
+  m.rotation.x = rx; m.position.set(N * C / 2, y, N * C / 2); scene.add(m);
+}
+plano(new THREE.MeshLambertMaterial({ map: textura(64, 64, function (g) {
+  g.fillStyle = "#b9b3a6"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#a39d91"; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+}, N * 2) }), 0, -Math.PI / 2);
+plano(new THREE.MeshBasicMaterial({ map: textura(64, 64, function (g) {
+  g.fillStyle = "#4a5258"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#f4f6e8"; g.fillRect(24, 18, 16, 28);
+}, N) }), H, Math.PI / 2);
+
+var grupo, mapa, visto, chaves, porta, total, pos = { x: 0, z: 0 }, yaw = 0, pit = 0, jogando = false, aviso = 0;
+var semente;
+function rand() { semente = (semente * 16807) % 2147483647; return semente / 2147483647; }
+function diz(t) { $("msg").textContent = t; aviso = 3; }
+function centro(c) { return { x: (c[0] + .5) * C, z: (c[1] + .5) * C }; }
+
+function criarAndar() {
+  semente = andar * 7919 + 13;              // cada andar é sempre igual
+  if (grupo) scene.remove(grupo);
+  grupo = new THREE.Group(); scene.add(grupo);
+  mapa = []; visto = [];
+  var x, z, D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (x = 0; x < N; x++) { mapa[x] = []; visto[x] = []; for (z = 0; z < N; z++) mapa[x][z] = 1; }
+  var pilha = [[1, 1]]; mapa[1][1] = 0;
+  while (pilha.length) {
+    var c = pilha[pilha.length - 1];
+    var op = D.filter(function (d) { var a = c[0] + d[0] * 2, b = c[1] + d[1] * 2; return a > 0 && b > 0 && a < N && b < N && mapa[a][b]; });
+    if (!op.length) { pilha.pop(); continue; }
+    var d = op[Math.floor(rand() * op.length)];
+    mapa[c[0] + d[0]][c[1] + d[1]] = 0; mapa[c[0] + d[0] * 2][c[1] + d[1] * 2] = 0;
+    pilha.push([c[0] + d[0] * 2, c[1] + d[1] * 2]);
+  }
+  for (x = 1; x < N - 1; x++) for (z = 1; z < N - 1; z++) if ((x + z) % 2 && rand() < .09) mapa[x][z] = 0; // atalhos
+
+  var ini = [[1, 1], [N - 2, N - 2], [1, N - 2], [N - 2, 1]][andar % 4];
+  var fila = [ini], dist = {}; dist[ini] = 0;
+  for (var i = 0; i < fila.length; i++) D.forEach(function (d) {
+    var p = [fila[i][0] + d[0], fila[i][1] + d[1]];
+    if (!mapa[p[0]][p[1]] && dist[p] === undefined) { dist[p] = dist[fila[i]] + 1; fila.push(p); }
+  });
+  var fim = fila[fila.length - 1];
+  total = 1 + Math.floor((50 - andar) / 20); // 1 a 3 chaves
+  var longe = fila.filter(function (p) { return dist[p] > dist[fim] * .35 && p !== fim; });
+  chaves = [];
+  var ouro = new THREE.MeshBasicMaterial({ color: 0xffd21f });
+  for (i = 0; i < total; i++) {
+    var p = centro(longe.splice(Math.floor(rand() * longe.length), 1)[0]), k = new THREE.Group();
+    var aro = new THREE.Mesh(new THREE.TorusGeometry(.3, .09, 8, 16), ouro); aro.position.y = .35;
+    var haste = new THREE.Mesh(new THREE.BoxGeometry(.12, .7, .12), ouro); haste.position.y = -.25;
+    var dente = new THREE.Mesh(new THREE.BoxGeometry(.3, .12, .12), ouro); dente.position.set(.18, -.5, 0);
+    k.add(aro, haste, dente); k.position.set(p.x, 1.3, p.z); grupo.add(k); chaves.push(k);
+  }
+  var q = centro(fim);
+  porta = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.4, 2.4), new THREE.MeshBasicMaterial({ map: textura(128, 180, function (g) {
+    g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 180); g.fillStyle = "#bbb"; g.fillRect(12, 45, 104, 135);
+    g.fillStyle = "#000"; g.font = "bold 26px Arial"; g.textAlign = "center"; g.fillText(andar > 1 ? "ESCADA" : "SAÍDA", 64, 32);
+  }), color: 0xe0483b }));
+  porta.position.set(q.x, 1.7, q.z); grupo.add(porta);
+
+  var cubo = new THREE.BoxGeometry(C, H, C), m4 = new THREE.Matrix4(), listas = lojas.map(function () { return []; });
+  for (x = 0; x < N; x++) for (z = 0; z < N; z++) if (mapa[x][z]) listas[Math.floor(rand() * lojas.length)].push([x, z]);
+  listas.forEach(function (l, n) {
+    var im = new THREE.InstancedMesh(cubo, lojas[n], l.length);
+    l.forEach(function (c, i) { var p = centro(c); im.setMatrixAt(i, m4.makeTranslation(p.x, H / 2, p.z)); });
+    im.frustumCulled = false; grupo.add(im);
+  });
+  var a = centro(ini); pos.x = a.x; pos.z = a.z;
+  yaw = !mapa[ini[0] + 1][ini[1]] ? -Math.PI / 2 : !mapa[ini[0] - 1][ini[1]] ? Math.PI / 2 : !mapa[ini[0]][ini[1] + 1] ? Math.PI : 0;
+  diz(andar + "º andar. Ache " + total + (total > 1 ? " chaves." : " chave."));
+}
+function salvar() { try { localStorage.setItem("fuga50", JSON.stringify({ andar: andar, tempo: tempo })); } catch (e) {} }
+function relogio() { var t = Math.floor(tempo); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2); }
+function menu(titulo, texto) { jogando = false; $("tit").textContent = titulo; $("txt").textContent = texto; $("ov").style.display = "flex"; if (document.exitPointerLock) document.exitPointerLock(); }
+
+var keys = {};
+addEventListener("keydown", function (e) { keys[e.code] = 1; });
+addEventListener("keyup", function (e) { keys[e.code] = 0; });
+document.querySelectorAll("#pad button").forEach(function (b) {
+  b.onpointerdown = function () { keys[b.dataset.k] = 1; };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = function () { keys[b.dataset.k] = 0; };
+});
+function travar() { if (ren.domElement.requestPointerLock && !matchMedia("(pointer:coarse)").matches) ren.domElement.requestPointerLock(); }
+$("go").onclick = function () { $("ov").style.display = "none"; jogando = true; travar(); };
+$("novo").onclick = function () { andar = 50; tempo = 0; salvar(); criarAndar(); $("go").onclick(); };
+ren.domElement.onclick = travar;
+addEventListener("mousemove", function (e) {
+  if (!document.pointerLockElement) return;
+  yaw -= e.movementX * .0025; pit = Math.max(-.8, Math.min(.8, pit - e.movementY * .0025));
+});
+function livre(x, z) {
+  var r = .5;
+  return [[-r, -r], [r, -r], [-r, r], [r, r]].every(function (o) { return !mapa[Math.floor((x + o[0]) / C)][Math.floor((z + o[1]) / C)]; });
+}
+var mm = $("mm").getContext("2d");
+function minimapa() {
+  var cx = Math.floor(pos.x / C), cz = Math.floor(pos.z / C), t = 175 / N;
+  for (var x = cx - 2; x <= cx + 2; x++) for (var z = cz - 2; z <= cz + 2; z++) if (visto[x]) visto[x][z] = 1;
+  mm.clearRect(0, 0, 175, 175);
+  for (x = 0; x < N; x++) for (z = 0; z < N; z++) if (visto[x][z]) { mm.fillStyle = mapa[x][z] ? "#56616b" : "#ddd8cc"; mm.fillRect(x * t, z * t, t, t); }
+  function ponto(px, pz, cor) { mm.fillStyle = cor; mm.fillRect(px / C * t - 3, pz / C * t - 3, 6, 6); }
+  chaves.concat(porta).forEach(function (o) { if (visto[Math.floor(o.position.x / C)][Math.floor(o.position.z / C)]) ponto(o.position.x, o.position.z, o === porta ? "#e0483b" : "#ffb000"); });
+  ponto(pos.x, pos.z, "#0a8cff");
+}
+var antes = performance.now();
+function loop(t) {
+  requestAnimationFrame(loop);
+  var dt = Math.min((t - antes) / 1000, .05); antes = t;
+  if (jogando) {
+    tempo += dt;
+    yaw += ((keys.ArrowLeft || 0) - (keys.ArrowRight || 0)) * 2.2 * dt;
+    var f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0), l = (keys.KeyD || 0) - (keys.KeyA || 0);
+    var v = (keys.ShiftLeft || keys.ShiftRight ? 10 : 6) * dt / (f && l ? 1.41 : 1);
+    var nx = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * l) * v, nz = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * l) * v;
+    if (livre(nx, pos.z)) pos.x = nx;
+    if (livre(pos.x, nz)) pos.z = nz;
+    for (var i = chaves.length - 1; i >= 0; i--) {
+      var k = chaves[i];
+      if (Math.hypot(k.position.x - pos.x, k.position.z - pos.z) < 1.3) {
+        grupo.remove(k); chaves.splice(i, 1);
+        diz(chaves.length ? "Chave! Faltam " + chaves.length : "Porta liberada. Procure a porta " + (andar > 1 ? "da escada." : "de saída."));
+      }
+    }
+    porta.material.color.setHex(chaves.length ? 0xe0483b : 0x35c46a);
+    if (Math.hypot(porta.position.x - pos.x, porta.position.z - pos.z) < 2.2) {
+      if (chaves.length) { if (aviso <= 0) diz("Trancada. Faltam " + chaves.length + " chave(s)."); }
+      else if (andar > 1) { andar--; salvar(); criarAndar(); }
+      else { var fim = relogio(); menu("Você escapou!", "Desceu os 50 andares em " + fim + "."); andar = 50; tempo = 0; salvar(); criarAndar(); }
+    }
+    if (aviso > 0 && (aviso -= dt) <= 0) $("msg").textContent = "";
+  }
+  chaves.forEach(function (k) { k.rotation.y += dt * 2; });
+  cam.position.set(pos.x, 1.8, pos.z); cam.rotation.set(pit, yaw, 0); luz.position.copy(cam.position);
+  $("msg").style.display = $("msg").textContent ? "block" : "none";
+  $("hud").textContent = andar + "º andar   Chaves " + (total - chaves.length) + "/" + total + "   Tempo " + relogio();
+  minimapa();
+  ren.render(scene, cam);
+}
+criarAndar();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
