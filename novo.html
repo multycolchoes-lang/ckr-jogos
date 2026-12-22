@@ -1152,7 +1152,139 @@ $("bJ").addEventListener("touchstart", function (e) { jumpBtn = true; e.preventD
 $("bR").addEventListener("touchstart", function (e) { runBtn = true; e.preventDefault(); }, { passive: false });
 $("bR").addEventListener("touchend", function () { runBtn = false; });
 $("bF").addEventListener("touchstart", function (e) { toggleCar(); e.preventDefault(); }, { passive: false });
+/* ============ AVIÃO PILOTÁVEL ============ */
+var VOO = buildPlane(1.3), flying = false, brkBtn = false;
+scene.add(VOO.g);
+var av = {}, obst = [];
+function resetAv() { av = { x: 45, y: 0, z: -450, yaw: Math.PI, pitch: 0, roll: 0, v: 0, thr: 0, air: false }; drawAv(); }
+function drawAv() {
+  VOO.g.position.set(av.x, av.y + .05, av.z);
+  VOO.g.rotation.set(-av.pitch, av.yaw, -av.roll); // ordem YXZ
+  VOO.lights[0].material.opacity = VOO.lights[1].material.opacity = .2 + noite * .8;
+}
+resetAv();
+// prédios, terminal, hangares e torre viram obstáculos no ar
+scene.children.forEach(function (m) {
+  var p = m.isMesh && m.geometry.parameters;
+  if (!p || !(p.height >= 10) || m.geometry.type === "ConeGeometry") return;
+  var w = p.width || p.radiusBottom * 2, d = p.depth || p.radiusBottom * 2;
+  if (w) obst.push({ x: m.position.x, z: m.position.z, w: w / 2 + 2, d: d / 2 + 2, top: m.position.y + p.height / 2 });
+});
+function crash(msg) { sfxThud(); toast(msg + " Avião de volta ao pátio.", 3); resetAv(); }
 
+function flyPlane(dt) {
+  var turn = clamp(K("KeyA") + K("ArrowLeft") - K("KeyD") - K("ArrowRight") - joy.x, -1, 1);
+  var pull = clamp(K("ArrowDown") - K("ArrowUp") + joy.y, -1, 1); // seta para baixo = nariz sobe
+  var up = K("KeyW") || runBtn, down = K("KeyS") || brkBtn, brake = K("Space") || brkBtn;
+  av.thr = clamp(av.thr + ((up ? 1 : 0) - (down ? 1 : 0)) * .5 * dt, 0, 1);
+  jumpBtn = false;
+  if (!av.air) {
+    av.v += (av.thr * 14 - av.v * .12) * dt;
+    if (av.thr < .02) av.v -= Math.sign(av.v) * Math.min(Math.abs(av.v), 1.5 * dt);
+    if (brake) av.v -= Math.sign(av.v) * Math.min(Math.abs(av.v), 20 * dt);
+    if (K("KeyS") && av.thr === 0 && av.v < .5) av.v = -3; // ré
+    av.yaw += turn * .8 * clamp(av.v / 4, -1, 1) / (1 + Math.max(0, av.v) * .04) * dt;
+    av.roll = 0;
+    av.pitch += ((av.v > 35 && pull > 0 ? .18 : 0) - av.pitch) * Math.min(1, dt * 3);
+    if (av.v > 40 && pull > .2) { av.air = true; av.y = .5; toast("Decolou!", 1.5); }
+  } else {
+    av.v += ((av.thr * 90 - av.v) * .25 - Math.sin(av.pitch) * 9) * dt;
+    av.v = Math.max(0, av.v);
+    av.pitch = clamp(av.pitch + pull * .6 * dt, -.5, .5);
+    if (!pull) av.pitch -= av.pitch * .3 * dt;
+    av.roll += (turn * .6 - av.roll) * Math.min(1, dt * 2.5);
+    av.yaw += av.roll * .9 * dt;
+  }
+  var h = av.v * Math.cos(av.pitch), fx = Math.sin(av.yaw), fz = Math.cos(av.yaw);
+  var nx = clamp(av.x + fx * h * dt, -1300, 1300), nz = clamp(av.z + fz * h * dt, -1300, 1300);
+  if (!av.air) {
+    var s = av.v >= 0 ? 10 : -12;
+    if (spotBlocked(nx, nz, 2) || spotBlocked(nx + fx * s, nz + fz * s, 2)) {
+      if (Math.abs(av.v) > 20) crash("Bateu!"); else av.v = 0;
+    } else { av.x = nx; av.z = nz; }
+  } else {
+    var vy = Math.sin(av.pitch) * av.v - Math.max(0, 34 - av.v) * .6;
+    av.x = nx; av.z = nz; av.y = Math.min(600, av.y + vy * dt);
+    if (obst.some(function (o) { return av.y < o.top && Math.abs(av.x - o.x) < o.w && Math.abs(av.z - o.z) < o.d; })) crash("Bateu no prédio!");
+    else if (av.y <= 0) {
+      if (vy < -9 || Math.abs(av.roll) > .3 || av.pitch < -.2 || spotBlocked(av.x, av.z, 2)) crash("Pouso forçado!");
+      else { av.air = false; av.y = 0; toast("Pousou!", 1.5); }
+    }
+  }
+  drawAv();
+  player.x = av.x; player.z = av.z; player.yaw = av.yaw; player.pm.g.visible = false;
+}
+
+/* ---- ligações com o jogo (envolvem as funções existentes) ---- */
+var oFoot = updateOnFoot, oToggle = toggleCar, oCam = updateCamera, oAudio = audioUpdate, oMap = minimap;
+updateOnFoot = function (dt) {
+  if (flying) return flyPlane(dt);
+  oFoot(dt);
+  [-10, 0, 10].forEach(function (o) { // não atravessar o avião
+    var dx = player.x - av.x - Math.sin(av.yaw) * o, dz = player.z - av.z - Math.cos(av.yaw) * o, d = dist2(dx, dz);
+    if (d < 2.4 && d > .001) { player.x += dx / d * (2.4 - d); player.z += dz / d * (2.4 - d); }
+  });
+};
+toggleCar = function () {
+  if (!started) return;
+  if (flying) {
+    if (av.air || Math.abs(av.v) > 2) return toast("Pouse e pare o avião para sair", 2);
+    flying = false; av.thr = 0; av.v = 0;
+    player.x = av.x + Math.cos(av.yaw) * 4; player.z = av.z - Math.sin(av.yaw) * 4;
+    player.y = 0; player.vy = 0; player.onGround = true; player.sw = false;
+    return;
+  }
+  if (!pcar && !av.air && dist2(player.x - av.x, player.z - av.z) < 14) {
+    flying = true; audioInit(); camYaw = av.yaw + Math.PI; return;
+  }
+  oToggle();
+};
+updateCamera = function (dt) {
+  if (!flying) return oCam(dt);
+  if (performance.now() - lastLook > 1200) camYaw += angDiff(camYaw, av.yaw + Math.PI) * Math.min(1, dt * 3);
+  var c = Math.cos(camPit) * 30;
+  camera.position.set(av.x + Math.sin(camYaw) * c, Math.max(1.5, av.y + 5 + Math.sin(camPit) * 30), av.z + Math.cos(camYaw) * c);
+  camera.lookAt(av.x, av.y + 3, av.z);
+};
+audioUpdate = function () {
+  oAudio();
+  if (!AU || !flying) return;
+  var t = AU.c.currentTime, f = 45 + av.thr * 110;
+  AU.eo.frequency.setTargetAtTime(f, t, .1); AU.eo2.frequency.setTargetAtTime(f * .5, t, .1);
+  AU.ef.frequency.setTargetAtTime(300 + av.thr * 800, t, .1); AU.eg.gain.setTargetAtTime(.05 + .07 * av.thr, t, .1);
+};
+minimap = function () {
+  oMap();
+  var f = pcar || player;
+  mmc.fillStyle = "#2fd0ff"; mmc.fillRect((av.x - f.x) * .42 + 77, (av.z - f.z) * .42 + 77, 7, 7);
+  var near = !flying && !pcar && dist2(player.x - av.x, player.z - av.z) < 14;
+  if (flying) {
+    elSpd.style.display = "block";
+    elSpd.textContent = Math.round(Math.abs(av.v) * 3.6) + " km/h • " + Math.round(av.y) + " m • motor " + Math.round(av.thr * 100) + "%";
+  }
+  if (started && (flying || near)) {
+    elHint.style.display = "block";
+    elHint.textContent = near ? "F / Entrar: pilotar o avião" :
+      touch ? "Correr: acelera • Pular: freia • puxe o direcional para baixo para subir" :
+      "W/S motor • A/D vira • ↓ sobe ↑ desce • Espaço freia • F sai";
+  }
+};
+
+/* ---- ir ao aeroporto (tecla P ou botão) e controles de toque ---- */
+function goAirport() {
+  if (!started || pcar || flying) return;
+  player.x = av.x + 8; player.z = av.z; player.y = 0; player.vy = 0; player.onGround = true; player.sw = false;
+}
+addEventListener("keydown", function (e) {
+  if (e.code.indexOf("Arrow") === 0) e.preventDefault();
+  if (e.code === "KeyP") goAirport();
+});
+var bP = document.createElement("div");
+bP.className = "tb"; bP.textContent = "Avião"; bP.style.cssText = "right:22px;bottom:308px";
+st.appendChild(bP);
+bP.addEventListener("touchstart", function (e) { goAirport(); e.preventDefault(); }, { passive: false });
+$("bJ").addEventListener("touchstart", function () { brkBtn = true; });
+["touchend", "touchcancel"].forEach(function (n) { $("bJ").addEventListener(n, function () { brkBtn = false; }); });
 /* ============ LOOP PRINCIPAL ============ */
 var last = performance.now(), tAll = 0;
 function loop(now) {
