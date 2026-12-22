@@ -886,6 +886,35 @@ function updateOnFoot(dt) {
   var g = p.pm.g; g.visible = true;
   g.position.set(p.x, p.y + Math.sin(p.bump * Math.PI) * .09, p.z); g.rotation.y = p.yaw;
 }
+// retângulo contra retângulo (formato real dos carros); devolve a direção para afastar "a" de "b"
+function obbHit(a, b, ahl, ahw, bhl, bhw) {
+  var afx = Math.sin(a.yaw), afz = Math.cos(a.yaw), arx = Math.cos(a.yaw), arz = -Math.sin(a.yaw);
+  var bfx = Math.sin(b.yaw), bfz = Math.cos(b.yaw), brx = Math.cos(b.yaw), brz = -Math.sin(b.yaw);
+  var dx = b.x - a.x, dz = b.z - a.z;
+  var axes = [[afx, afz], [arx, arz], [bfx, bfz], [brx, brz]];
+  var best = 1e9, nx = 0, nz = 0;
+  for (var i = 0; i < 4; i++) {
+    var ax = axes[i][0], az = axes[i][1];
+    var ra = ahl * Math.abs(ax * afx + az * afz) + ahw * Math.abs(ax * arx + az * arz);
+    var rb = bhl * Math.abs(ax * bfx + az * bfz) + bhw * Math.abs(ax * brx + az * brz);
+    var d = dx * ax + dz * az, ov = ra + rb - Math.abs(d);
+    if (ov <= 0) return null;
+    if (ov < best) { best = ov; var sg = d > 0 ? -1 : 1; nx = ax * sg; nz = az * sg; }
+  }
+  return { nx: nx, nz: nz, depth: best };
+}
+// pessoa (círculo) contra o retângulo de um carro
+function pushFromCar(p, r, v) {
+  var fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+  var dx = p.x - v.x, dz = p.z - v.z, lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
+  var hl = v.m.L / 2, hw = v.m.W / 2 + .05;
+  var cf = clamp(lf, -hl, hl), cr = clamp(lr, -hw, hw), ef = lf - cf, er = lr - cr, e = dist2(ef, er), pf, pr;
+  if (e >= r) return;
+  if (e > 1e-4) { pf = cf + ef / e * r; pr = cr + er / e * r; }
+  else if (hl - Math.abs(lf) < hw - Math.abs(lr)) { pf = lf >= 0 ? hl + r : -hl - r; pr = lr; }
+  else { pf = lf; pr = lr >= 0 ? hw + r : -hw - r; }
+  p.x = v.x + fx * pf + rx * pr; p.z = v.z + fz * pf + rz * pr;
+}
 function carBlocked(v, nx, nz, yaw) {
   var fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw), hl = v.m.L / 2, hw = v.m.W / 2;
   var pts = [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw], [hl, 0], [-hl, 0]];
