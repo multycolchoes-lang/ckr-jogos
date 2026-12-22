@@ -847,46 +847,8 @@ var K = function (c) { return keys[c] ? 1 : 0; };
 var firstCar = newVehicle(0, 0xd22a22);
 placeParked(firstCar, { axis: "z", dir: 1, line: CELL, u: 35 });
 
-function updateOnFoot(dt) {
-  var p = player, cy = camYaw;
-  if (K("ArrowLeft")) camYaw += 1.8 * dt; if (K("ArrowRight")) camYaw -= 1.8 * dt;
-  var ix = K("KeyD") - K("KeyA") + joy.x, iz = K("KeyW") + K("ArrowUp") - K("KeyS") - K("ArrowDown") - joy.y, vel = 0;
-  var l = dist2(ix, iz);
-  if (started && l > .08) {
-    var mag = Math.min(1, l); ix /= l; iz /= l;
-    var dx = -Math.sin(cy) * iz + Math.cos(cy) * ix, dz = -Math.cos(cy) * iz - Math.sin(cy) * ix;
-    vel = ((K("ShiftLeft") || K("ShiftRight") || runBtn) ? 8.2 : 4.4) * mag;
-    p.x += dx * vel * dt; p.z += dz * vel * dt;
-    p.yaw += angDiff(p.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 12);
-  }
-  pushOut(p, .45); lakePush(p, .5);
-  for (var i = 0; i < vehicles.length; i++) {
-    var v = vehicles[i], dd = dist2(p.x - v.x, p.z - v.z); if (dd > v.m.L) continue;
-    var fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    [-v.m.L * .27, 0, v.m.L * .27].forEach(function (o) {
-      var cx = v.x + fx * o, cz = v.z + fz * o, ex = p.x - cx, ez = p.z - cz, e = dist2(ex, ez), mm = 1.4;
-      if (e < mm && e > 1e-4) { p.x += ex / e * (mm - e); p.z += ez / e * (mm - e); }
-    });
-  }
-  p.x = clamp(p.x, -1500, 1500); p.z = clamp(p.z, -1500, 1500);
-  var gy = groundH(p.x, p.z);
-  if ((K("Space") || jumpBtn) && p.onGround && started) { p.vy = 7.2; p.onGround = false; }
-  jumpBtn = false;
-  if (!p.onGround) {
-    p.vy -= 22 * dt; p.y += p.vy * dt;
-    if (p.y <= gy) { p.y = gy; p.vy = 0; p.onGround = true; }
-  } else {
-    var dy = gy - p.y; p.y += dy * Math.min(1, dt * 16); if (Math.abs(gy - p.y) < .003) p.y = gy;
-  }
-  var on = p.sw ? gy > .08 : gy > .2;
-  if (on !== p.sw) { p.sw = on; p.bump = 1; if (started) { toast(on ? "⬆ Subiu na calçada" : "⬇ Desceu para a pista", 1.2); sfxThud(); } }
-  p.bump = Math.max(0, p.bump - dt * 4);
-  var step = animPerson(p.pm, p.onGround ? vel : 0, dt);
-  if (step && p.onGround) sfxStep(p.sw ? 1 : 0);
-  var g = p.pm.g; g.visible = true;
-  g.position.set(p.x, p.y + Math.sin(p.bump * Math.PI) * .09, p.z); g.rotation.y = p.yaw;
-}
-// retângulo contra retângulo (formato real dos carros); devolve a direção para afastar "a" de "b"
+/* ---- colisão pelo formato real: carro = retângulo, pessoa = círculo pequeno ---- */
+// retângulo contra retângulo; devolve a direção para afastar "a" de "b" (ou null se não há batida)
 function obbHit(a, b, ahl, ahw, bhl, bhw) {
   var afx = Math.sin(a.yaw), afz = Math.cos(a.yaw), arx = Math.cos(a.yaw), arz = -Math.sin(a.yaw);
   var bfx = Math.sin(b.yaw), bfz = Math.cos(b.yaw), brx = Math.cos(b.yaw), brz = -Math.sin(b.yaw);
@@ -914,6 +876,48 @@ function pushFromCar(p, r, v) {
   else if (hl - Math.abs(lf) < hw - Math.abs(lr)) { pf = lf >= 0 ? hl + r : -hl - r; pr = lr; }
   else { pf = lf; pr = lr >= 0 ? hw + r : -hw - r; }
   p.x = v.x + fx * pf + rx * pr; p.z = v.z + fz * pf + rz * pr;
+}
+
+function updateOnFoot(dt) {
+  var p = player, cy = camYaw;
+  if (K("ArrowLeft")) camYaw += 1.8 * dt; if (K("ArrowRight")) camYaw -= 1.8 * dt;
+  var ix = K("KeyD") - K("KeyA") + joy.x, iz = K("KeyW") + K("ArrowUp") - K("KeyS") - K("ArrowDown") - joy.y, vel = 0;
+  var l = dist2(ix, iz);
+  if (started && l > .08) {
+    var mag = Math.min(1, l); ix /= l; iz /= l;
+    var dx = -Math.sin(cy) * iz + Math.cos(cy) * ix, dz = -Math.cos(cy) * iz - Math.sin(cy) * ix;
+    vel = ((K("ShiftLeft") || K("ShiftRight") || runBtn) ? 8.2 : 4.4) * mag;
+    p.x += dx * vel * dt; p.z += dz * vel * dt;
+    p.yaw += angDiff(p.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 12);
+  }
+  pushOut(p, .45); lakePush(p, .5);
+  for (var i = 0; i < vehicles.length; i++) {
+    var v = vehicles[i];
+    if (dist2(p.x - v.x, p.z - v.z) > v.m.L / 2 + 2) continue;
+    pushFromCar(p, .45, v);
+  }
+  for (var k = 0; k < npcs.length; k++) {   // pedestres: círculo pequeno
+    var n = npcs[k]; if (n.state === "inCar") continue;
+    var nx2 = p.x - n.x, nz2 = p.z - n.z, nd = dist2(nx2, nz2);
+    if (nd < .85 && nd > 1e-4) { p.x += nx2 / nd * (.85 - nd); p.z += nz2 / nd * (.85 - nd); }
+  }
+  p.x = clamp(p.x, -1500, 1500); p.z = clamp(p.z, -1500, 1500);
+  var gy = groundH(p.x, p.z);
+  if ((K("Space") || jumpBtn) && p.onGround && started) { p.vy = 7.2; p.onGround = false; }
+  jumpBtn = false;
+  if (!p.onGround) {
+    p.vy -= 22 * dt; p.y += p.vy * dt;
+    if (p.y <= gy) { p.y = gy; p.vy = 0; p.onGround = true; }
+  } else {
+    var dy = gy - p.y; p.y += dy * Math.min(1, dt * 16); if (Math.abs(gy - p.y) < .003) p.y = gy;
+  }
+  var on = p.sw ? gy > .08 : gy > .2;
+  if (on !== p.sw) { p.sw = on; p.bump = 1; if (started) { toast(on ? "⬆ Subiu na calçada" : "⬇ Desceu para a pista", 1.2); sfxThud(); } }
+  p.bump = Math.max(0, p.bump - dt * 4);
+  var step = animPerson(p.pm, p.onGround ? vel : 0, dt);
+  if (step && p.onGround) sfxStep(p.sw ? 1 : 0);
+  var g = p.pm.g; g.visible = true;
+  g.position.set(p.x, p.y + Math.sin(p.bump * Math.PI) * .09, p.z); g.rotation.y = p.yaw;
 }
 function carBlocked(v, nx, nz, yaw) {
   var fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw), hl = v.m.L / 2, hw = v.m.W / 2;
@@ -943,17 +947,17 @@ function driveCar(dt) {
     v.speed = -v.speed * .3;
   } else { v.x = nx; v.z = nz; v.yaw = nyaw; }
   bumpT -= dt;
-  // colisão com outros carros
+  // colisão com outros carros: retângulo contra retângulo
   for (var i = 0; i < vehicles.length; i++) {
     var w = vehicles[i]; if (w === v) continue;
-    var dd = dist2(w.x - v.x, w.z - v.z); if (dd > 6.5) continue;
-    var ex = v.x - w.x, ez = v.z - w.z, e = dd || 1, ov = 3.6 - dd;
-    if (ov > 0) {
-      var tx = v.x + ex / e * ov * .55, tz = v.z + ez / e * ov * .55;
-      if (!carBlocked(v, tx, tz, v.yaw)) { v.x = tx; v.z = tz; }
-      if (Math.abs(v.speed) > 4 && bumpT <= 0) { sfxThud(); bumpT = .5; }
-      v.speed *= .7;
-    }
+    if (dist2(w.x - v.x, w.z - v.z) > 7.5) continue;
+    var hit = obbHit(v, w, v.m.L / 2, v.m.W / 2 + .05, w.m.L / 2, w.m.W / 2 + .05);
+    if (!hit) continue;
+    var tx = v.x + hit.nx * hit.depth, tz = v.z + hit.nz * hit.depth;
+    if (!carBlocked(v, tx, tz, v.yaw)) { v.x = tx; v.z = tz; }
+    var frontal = Math.abs(Math.sin(v.yaw) * hit.nx + Math.cos(v.yaw) * hit.nz);
+    if (Math.abs(v.speed) > 4 && frontal > .5 && bumpT <= 0) { sfxThud(); bumpT = .5; }
+    v.speed *= 1 - .4 * frontal;
   }
   player.x = v.x; player.z = v.z; player.y = 0;
 }
