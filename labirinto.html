@@ -33,6 +33,7 @@ button{font:inherit;border:0;background:#ffcc33;color:#111;padding:12px 26px;mar
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
+var CIDADE = "novo.html";               // arquivo da Cidade Aberta 3D
 var N = 35, C = 4, H = 4.5;               // tamanho do andar (N ímpar), célula e altura
 var $ = function (i) { return document.getElementById(i); };
 var andar = 50, tempo = 0;
@@ -84,6 +85,62 @@ var semente;
 function rand() { semente = (semente * 16807) % 2147483647; return semente / 2147483647; }
 function diz(t) { $("msg").textContent = t; aviso = 3; }
 function centro(c) { return { x: (c[0] + .5) * C, z: (c[1] + .5) * C }; }
+
+// placa luminosa da escada
+function placa() {
+  var m = new THREE.Sprite(new THREE.SpriteMaterial({ fog: false, map: textura(256, 112, function (g) {
+    g.fillStyle = "#00a651"; g.fillRect(0, 0, 256, 112);
+    g.strokeStyle = "#fff"; g.lineWidth = 6; g.strokeRect(3, 3, 250, 106);
+    g.fillStyle = "#fff"; g.textAlign = "center";
+    g.font = "bold 52px Arial"; g.fillText("SAÍDA", 128, 54);
+    g.font = "bold 34px Arial"; g.fillText(andar > 1 ? "▼ " + (andar - 1) + "º ANDAR" : "▶ RUA", 128, 96);
+  }) }));
+  m.scale.set(2.6, 1.1, 1); m.position.set(porta.position.x, 3.95, porta.position.z); grupo.add(m);
+  var brilho = new THREE.PointLight(0x33ff88, 1.2, 14); brilho.position.set(porta.position.x, 4, porta.position.z); grupo.add(brilho);
+}
+// fantasmas: passeiam pelos corredores e não machucam
+var fantasmas = [];
+var rosto = new THREE.MeshBasicMaterial({ transparent: true, map: textura(128, 128, function (g) {
+  function oval(x, y, rx, ry, cor) { g.fillStyle = cor; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }
+  oval(64, 64, 56, 62, "#8fa66b");
+  oval(40, 48, 19, 15, "#111"); oval(90, 44, 14, 20, "#111");
+  oval(43, 49, 9, 9, "#ffe600"); oval(89, 46, 6, 11, "#ff2a1a");
+  oval(64, 68, 6, 10, "#4d5c38"); oval(64, 98, 36, 18, "#300");
+  g.fillStyle = "#e8e0b0";
+  for (var x = 34; x < 90; x += 12) { g.beginPath(); g.moveTo(x, 84); g.lineTo(x + 10, 84); g.lineTo(x + 4, 98 + x % 7); g.fill(); }
+  g.strokeStyle = "#5a1010"; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 18); g.lineTo(54, 34); g.moveTo(108, 70); g.lineTo(94, 92); g.stroke();
+}) });
+var manto = new THREE.MeshBasicMaterial({ color: 0xbfe8e0, transparent: true, opacity: .45, depthWrite: false });
+var gCorpo = new THREE.CylinderGeometry(.3, .65, 1.6, 10), gCabeca = new THREE.SphereGeometry(.4, 12, 10),
+  gBraco = new THREE.BoxGeometry(.16, .16, .8), gRosto = new THREE.PlaneGeometry(.75, .8);
+function criarFantasmas(ini) {
+  fantasmas = [];
+  while (fantasmas.length < 14) {
+    var x = 1 + Math.floor(Math.random() * (N - 2)), z = 1 + Math.floor(Math.random() * (N - 2));
+    if (mapa[x][z] || Math.abs(x - ini[0]) + Math.abs(z - ini[1]) < 7) continue;
+    var g = new THREE.Group();
+    function peca(geo, mat, px, py, pz) { var m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); g.add(m); }
+    peca(gCorpo, manto, 0, 1, 0); peca(gCabeca, manto, 0, 2.15, 0); peca(gRosto, rosto, 0, 2.15, .42);
+    peca(gBraco, manto, -.45, 1.5, .35); peca(gBraco, manto, .45, 1.5, .35);
+    var p = centro([x, z]); g.position.set(p.x, 0, p.z); grupo.add(g);
+    fantasmas.push({ g: g, de: [x, z], para: [x, z], t: 1, vel: .4 + Math.random() * .4, fase: Math.random() * 6 });
+  }
+}
+function moverFantasmas(dt, agora) {
+  fantasmas.forEach(function (f) {
+    f.t += f.vel * dt;
+    if (f.t >= 1) {
+      var viz = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(function (d) { return [f.para[0] + d[0], f.para[1] + d[1]]; })
+        .filter(function (c) { return !mapa[c[0]][c[1]]; });
+      var frente = viz.filter(function (c) { return c[0] !== f.de[0] || c[1] !== f.de[1]; });
+      if (frente.length) viz = frente;
+      f.de = f.para; f.para = viz[Math.floor(Math.random() * viz.length)]; f.t = 0;
+    }
+    var a = centro(f.de), b = centro(f.para);
+    f.g.position.set(a.x + (b.x - a.x) * f.t, Math.sin(agora / 400 + f.fase) * .12 + .1, a.z + (b.z - a.z) * f.t);
+    f.g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+  });
+}
 
 function criarAndar() {
   semente = andar * 7919 + 13;              // cada andar é sempre igual
@@ -137,6 +194,7 @@ function criarAndar() {
   });
   var a = centro(ini); pos.x = a.x; pos.z = a.z;
   yaw = !mapa[ini[0] + 1][ini[1]] ? -Math.PI / 2 : !mapa[ini[0] - 1][ini[1]] ? Math.PI / 2 : !mapa[ini[0]][ini[1] + 1] ? Math.PI : 0;
+  placa(); criarFantasmas(ini);
   diz(andar + "º andar. Ache " + total + (total > 1 ? " chaves." : " chave."));
 }
 function salvar() { try { localStorage.setItem("fuga50", JSON.stringify({ andar: andar, tempo: tempo })); } catch (e) {} }
@@ -195,11 +253,17 @@ function loop(t) {
     if (Math.hypot(porta.position.x - pos.x, porta.position.z - pos.z) < 2.2) {
       if (chaves.length) { if (aviso <= 0) diz("Trancada. Faltam " + chaves.length + " chave(s)."); }
       else if (andar > 1) { andar--; salvar(); criarAndar(); }
-      else { var fim = relogio(); menu("Você escapou!", "Desceu os 50 andares em " + fim + "."); andar = 50; tempo = 0; salvar(); criarAndar(); }
+      else {
+        menu("Você escapou!", "Desceu os 50 andares em " + relogio() + ". Saindo para a cidade...");
+        $("go").parentNode.style.display = "none";
+        andar = 50; tempo = 0; salvar();
+        setTimeout(function () { location.href = CIDADE + "?fuga=1"; }, 3000);
+      }
     }
     if (aviso > 0 && (aviso -= dt) <= 0) $("msg").textContent = "";
   }
   chaves.forEach(function (k) { k.rotation.y += dt * 2; });
+  moverFantasmas(dt, t);
   cam.position.set(pos.x, 1.8, pos.z); cam.rotation.set(pit, yaw, 0); luz.position.copy(cam.position);
   $("msg").style.display = $("msg").textContent ? "block" : "none";
   $("hud").textContent = andar + "º andar   Chaves " + (total - chaves.length) + "/" + total + "   Tempo " + relogio();
