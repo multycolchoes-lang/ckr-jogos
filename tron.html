@@ -20,7 +20,7 @@
 <canvas id="arena" class="tron-canvas" width="900" height="540" aria-label="Arena do jogo Tron"></canvas>
 <div class="tron-score"><div><span class="cyan">JOGADOR AZUL</span><strong id="score0">0</strong><small id="name0">Jogador 1</small></div><div><span class="pink">JOGADOR ROSA</span><strong id="score1">0</strong><small id="name1">Jogador 2</small></div></div>
 <div class="tron-actions"><button id="ready" class="primary" disabled>Iniciar / Próxima rodada</button><button id="pause">Pausar</button></div>
-</section><aside class="tron-side"><div class="panel"><b>Controles</b><p class="hintline">Em 1ª pessoa: ◀ ▶ (setas ou A e D) viram a moto. Na visão de cima: setas ou W A S D indicam a direção, sem voltar para trás. Tecla V troca a câmera.</p>
+</section><aside class="tron-side"><div class="panel"><b>Controles</b><p class="hintline">Na câmera atrás da moto: ◀ ▶ (setas ou A e D) viram a moto e ▼ (seta para baixo ou S) olha para trás. Na visão de cima: setas ou W A S D indicam a direção, sem voltar para trás. Tecla V troca a câmera.</p>
 <div class="pad"><span class="empty"></span><button data-dir="up">▲</button><span class="empty"></span><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div></div>
 <div class="panel"><b>Como vencer</b><p class="hintline">Cada moto deixa uma trilha luminosa. Se bater na parede, no próprio rastro ou no rastro do adversário, perde a rodada. A partida termina quando alguém alcançar 5 pontos.</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div>
 </main>
@@ -223,56 +223,137 @@ document.querySelectorAll('[data-dir]').forEach(b=>{
   b.addEventListener('touchstart',e=>{e.preventDefault();go()},{passive:false});
 });
 gameChat();
-// ===== CÂMERA EM 1ª PESSOA (cole antes do último "draw();" do seu código) =====
-let fp=true;
+// ===== CÂMERA ATRÁS E ACIMA DA MOTO =====
+let fp=true,camA=null,bikeA=[0,0],lastKey='',tickAt=0,lastFrame=0,lookUntil=0;
 const drawTop=draw, turnAbs=changeDir;
 const ORDER=['up','right','down','left'];
 const mini=document.createElement('canvas');mini.width=canvas.width;mini.height=canvas.height;
 const me=()=>solo||host?0:1;
+const RGB=['77,234,255','255,79,216'];
+const W=canvas.width,H=canvas.height,F=560,PITCH=.45,CP=Math.cos(PITCH),SP=Math.sin(PITCH);
+let cam={x:0,y:0,h:3.2,c:1,s:0};
 
-draw=function(){
-  drawTop();
-  if(!fp||!state)return;
-  mini.getContext('2d').drawImage(canvas,0,0); // guarda a visão de cima para o minimapa
-  const W=canvas.width,H=canvas.height,i=me(),p=state.players[i];
-  const grid=new Uint8Array(COLS*ROWS);
-  state.players.forEach((q,n)=>q.trail.forEach(v=>{grid[v]=n+1}));
-  const rival=state.players[1-i];grid[rival.y*COLS+rival.x]=3;
+draw=function(){if(!fp||!state)drawTop()};
 
-  ctx.fillStyle='#050914';ctx.fillRect(0,0,W,H/2);
-  ctx.fillStyle='#0d1830';ctx.fillRect(0,H/2,W,H/2);
-
-  const d=dirs[p.dir],px=p.x+.5,py=p.y+.5,plane=.75,SW=3;
-  const colors={0:[55,80,125],1:[77,234,255],2:[255,79,216],3:[255,255,255]};
-  for(let sx=0;sx<W;sx+=SW){
-    const cam=2*(sx+SW/2)/W-1;
-    const rx=d.x-d.y*plane*cam, ry=d.y+d.x*plane*cam;
-    let x=p.x,y=p.y,side=0,hit=null;
-    const stepX=rx<0?-1:1,stepY=ry<0?-1:1;
-    const dx=Math.abs(1/rx),dy=Math.abs(1/ry);
-    let tx=(rx<0?px-x:x+1-px)*dx, ty=(ry<0?py-y:y+1-py)*dy;
-    while(hit===null){
-      if(tx<ty){tx+=dx;x+=stepX;side=0}else{ty+=dy;y+=stepY;side=1}
-      if(x<0||x>=COLS||y<0||y>=ROWS)hit=0;else if(grid[y*COLS+x])hit=grid[y*COLS+x];
-    }
-    const dist=Math.max(side?ty-dy:tx-dx,.1);
-    const h=Math.min(H,H*.8/dist);
-    const light=Math.max(.2,1-dist/35)*(side?.7:1);
-    ctx.fillStyle='rgb('+colors[hit].map(c=>c*light|0).join(',')+')';
-    ctx.fillRect(sx,(H-h)/2,SW,h);
-    ctx.fillStyle='#fff';ctx.fillRect(sx,(H-h)/2,SW,2); // brilho no topo do muro
-  }
-  // frente da sua moto
-  ctx.fillStyle=i?'#ff4fd8':'#4deaff';
-  ctx.beginPath();ctx.moveTo(W/2-70,H);ctx.lineTo(W/2,H-55);ctx.lineTo(W/2+70,H);ctx.fill();
-  // minimapa
-  ctx.globalAlpha=.85;ctx.drawImage(mini,W-230,10,220,132);ctx.globalAlpha=1;
-  ctx.strokeStyle='#28456c';ctx.lineWidth=2;ctx.strokeRect(W-230,10,220,132);
+const view=(x,y,h)=>{ // mundo -> espaço da câmera
+  const ax=x-cam.x,ay=y-cam.y,z=ax*cam.c+ay*cam.s,u=h-cam.h;
+  return {x:-ax*cam.s+ay*cam.c,y:u*CP+z*SP,z:z*CP-u*SP};
 };
+const scr=v=>({x:W/2+v.x*F/v.z,y:H*.47-v.y*F/v.z});
+function clip(pts){ // corta o que fica atrás da câmera
+  const out=[];
+  pts.forEach((a,i)=>{
+    const b=pts[(i+1)%pts.length];
+    if(a.z>.3)out.push(a);
+    if((a.z>.3)!==(b.z>.3)){const t=(.3-a.z)/(b.z-a.z);out.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:.3})}
+  });
+  return out.map(scr);
+}
+function path(pts,close){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(close)ctx.closePath()}
+function line3(a,b,color,width){
+  let p=view(...a),q=view(...b);
+  if(p.z<=.3&&q.z<=.3)return;
+  const cut=(m,n)=>{const t=(.3-m.z)/(n.z-m.z);return {x:m.x+(n.x-m.x)*t,y:m.y+(n.y-m.y)*t,z:.3}};
+  if(p.z<=.3)p=cut(p,q);if(q.z<=.3)q=cut(q,p);
+  ctx.strokeStyle=color;ctx.lineCap='round';ctx.lineWidth=Math.max(1,width*F/((p.z+q.z)/2));
+  path([scr(p),scr(q)]);ctx.stroke();
+}
+function smoothTrail(p,head){ // transforma as casas em um caminho com curvas arredondadas
+  const c=p.trail.map(v=>[v%COLS+.5,Math.floor(v/COLS)+.5]);
+  c[c.length-1]=head;
+  const out=[c[0]];
+  for(let i=1;i<c.length-1;i++){
+    const a=c[i-1],b=c[i],d=c[i+1];
+    const turn=Math.abs((b[0]-a[0])*(d[1]-b[1])-(b[1]-a[1])*(d[0]-b[0]))>.01;
+    if(!turn){out.push(b);continue}
+    const m=[(a[0]+b[0])/2,(a[1]+b[1])/2],n=[(b[0]+d[0])/2,(b[1]+d[1])/2];
+    for(let k=0;k<=5;k++){const t=k/5,u=1-t;out.push([u*u*m[0]+2*u*t*b[0]+t*t*n[0],u*u*m[1]+2*u*t*b[1]+t*t*n[1]])}
+  }
+  if(c.length>1)out.push(head);
+  return out;
+}
+function bike(x,y,a,lean,i){
+  const c=Math.cos(a),s=Math.sin(a),col='rgb('+RGB[i]+')';
+  const P=(f,r,h)=>{r+=lean*h;return [x+c*f-s*r,y+s*f+c*r,h]};
+  const L=(a1,a2,color,w)=>line3(P(...a1),P(...a2),color,w);
+  const wheel=f=>{
+    for(const [rad,color,w] of [[.27,'#111a2e',.16],[.17,col,.05]]){
+      for(let k=0;k<18;k++){
+        const u=k/18*Math.PI*2,v=(k+1)/18*Math.PI*2;
+        L([f+Math.cos(u)*rad,0,.29+Math.sin(u)*rad],[f+Math.cos(v)*rad,0,.29+Math.sin(v)*rad],color,w);
+      }
+    }
+  };
+  wheel(.6);wheel(-.5);                                  // rodas (a de trás por cima)
+  L([-.4,0,.42],[.35,0,.45],col,.3);                     // carenagem
+  L([.35,0,.5],[.6,0,.3],'#dfe8ff',.08);                 // garfo
+  L([.4,-.25,.72],[.4,.25,.72],'#dfe8ff',.06);           // guidão
+  for(const r of [-.17,.17]){
+    L([-.22,r*.6,.58],[.08,r,.48],'#23304f',.14);        // coxa
+    L([.08,r,.48],[0,r,.22],'#23304f',.11);              // canela
+    L([.14,r,.9],[.4,r*1.4,.73],'#33456e',.09);          // braço
+  }
+  L([-.24,0,.66],[.13,0,.98],'#33456e',.3);              // tronco
+  L([-.15,0,.77],[.08,0,.98],col,.07);                   // faixa da jaqueta
+  L([.24,0,1.18],[.24,0,1.181],col,.3);                  // capacete
+  L([.31,-.07,1.2],[.31,.07,1.2],'#fff',.07);            // viseira
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!fp||!state)return;
+  const key=state.round+':'+state.tick+':'+state.phase+':'+state.scores;
+  if(key!==lastKey){lastKey=key;tickAt=now;drawTop();mini.getContext('2d').drawImage(canvas,0,0)}
+  const dt=Math.min(.05,(now-lastFrame)/1000);lastFrame=now;
+  const t=state.phase==='playing'?Math.min(1,(now-tickAt)/STEP_MS):1;
+  const heads=state.players.map(p=>{
+    const n=p.trail.length,v=p.trail[Math.max(0,n-2)],px=v%COLS,py=Math.floor(v/COLS);
+    return [px+(p.x-px)*t+.5,py+(p.y-py)*t+.5];
+  });
+  const turnTo=(from,to,k)=>from+Math.atan2(Math.sin(to-from),Math.cos(to-from))*Math.min(1,k*dt);
+  const lean=[0,0];
+  state.players.forEach((p,i)=>{
+    const to=Math.atan2(dirs[p.dir].y,dirs[p.dir].x);
+    lean[i]=Math.max(-.3,Math.min(.3,Math.atan2(Math.sin(to-bikeA[i]),Math.cos(to-bikeA[i]))*.3));
+    bikeA[i]=turnTo(bikeA[i],to,16);
+  });
+  const i=me(),to=Math.atan2(dirs[state.players[i].dir].y,dirs[state.players[i].dir].x);
+  camA=camA===null?to:turnTo(camA,to,7);
+  const look=camA+(now<lookUntil?Math.PI:0); // ▼ olha para trás
+  cam.c=Math.cos(look);cam.s=Math.sin(look);
+  cam.x=heads[i][0]-cam.c*4.6;cam.y=heads[i][1]-cam.s*4.6;
 
-// Em 1ª pessoa, esquerda e direita são relativas à sua moto
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#101a35');sky.addColorStop(.3,'#050914');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  for(let x=0;x<=COLS;x+=2)for(let y=0;y<ROWS;y+=4)line3([x,y,0],[x,y+4,0],'#1b2d52',.025);
+  for(let y=0;y<=ROWS;y+=2)for(let x=0;x<COLS;x+=4)line3([x,y,0],[x+4,y,0],'#1b2d52',.025);
+
+  const items=[];
+  const wall=(a,b,rgb,h)=>{
+    const z=view((a[0]+b[0])/2,(a[1]+b[1])/2,0).z;
+    items.push({z,draw:()=>{
+      const pts=clip([view(a[0],a[1],0),view(b[0],b[1],0),view(b[0],b[1],h),view(a[0],a[1],h)]);
+      if(pts.length>2){ctx.fillStyle='rgba('+rgb+',.45)';path(pts,true);ctx.fill()}
+      line3([a[0],a[1],h],[b[0],b[1],h],'rgb('+rgb+')',.07);
+    }});
+  };
+  state.players.forEach((p,n)=>{
+    const pts=smoothTrail(p,heads[n]);
+    for(let k=1;k<pts.length;k++)wall(pts[k-1],pts[k],RGB[n],.55);
+    items.push({z:view(heads[n][0],heads[n][1],0).z-.4,draw:()=>bike(heads[n][0],heads[n][1],bikeA[n],lean[n],n)});
+  });
+  for(let x=0;x<COLS;x+=2){wall([x,0],[x+2,0],'90,120,190',.8);wall([x,ROWS],[x+2,ROWS],'90,120,190',.8)}
+  for(let y=0;y<ROWS;y+=2){wall([0,y],[0,y+2],'90,120,190',.8);wall([COLS,y],[COLS,y+2],'90,120,190',.8)}
+  items.sort((a,b)=>b.z-a.z).forEach(o=>o.draw());
+
+  ctx.globalAlpha=.85;ctx.drawImage(mini,W-230,10,220,132);ctx.globalAlpha=1;
+}
+requestAnimationFrame(frame);
+
+// Nesta câmera, esquerda e direita são relativas à sua moto
 changeDir=function(index,dir){
   if(fp&&state&&index===me()){
+    if(dir==='down'){lookUntil=performance.now()+1500;return}
     if(dir!=='left'&&dir!=='right')return;
     const at=ORDER.indexOf(state.players[index].dir);
     dir=ORDER[(at+(dir==='right'?1:3))%4];
@@ -281,7 +362,7 @@ changeDir=function(index,dir){
 };
 
 const camBtn=document.createElement('button');
-const toggleCam=()=>{fp=!fp;camBtn.textContent=fp?'Ver de cima':'Ver em 1ª pessoa';draw()};
+const toggleCam=()=>{fp=!fp;lastKey='';camBtn.textContent=fp?'Ver de cima':'Ver atrás da moto';draw()};
 camBtn.textContent='Ver de cima';camBtn.onclick=toggleCam;
 $('.tron-actions').appendChild(camBtn);
 document.addEventListener('keydown',e=>{
