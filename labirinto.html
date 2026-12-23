@@ -142,6 +142,47 @@ function moverFantasmas(dt, agora) {
   });
 }
 
+// música de fantasma: fica mais alta quanto mais perto
+var AC = null, vol, vozes = [];
+function iniciarSom() {
+  if (AC) { AC.resume(); return; }
+  var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+  AC = new A(); vol = AC.createGain(); vol.gain.value = 0; vol.connect(AC.destination);
+  var lfo = AC.createOscillator(), prof = AC.createGain(); lfo.frequency.value = 5; prof.gain.value = 9; lfo.connect(prof); lfo.start();
+  vozes = [1, 1.19].map(function () { var o = AC.createOscillator(); o.type = "sine"; prof.connect(o.frequency); o.connect(vol); o.start(); return o; });
+}
+var NOTAS = [440, 523, 494, 415, 440, 349, 330, 415];
+function tocarSom() {
+  if (!AC) return;
+  var perto = 99;
+  fantasmas.forEach(function (f) { perto = Math.min(perto, Math.hypot(f.g.position.x - pos.x, f.g.position.z - pos.z)); });
+  var forca = jogando ? Math.max(0, 1 - perto / 18) : 0, n = NOTAS[Math.floor(AC.currentTime / .9) % NOTAS.length];
+  vol.gain.setTargetAtTime(forca * .18, AC.currentTime, .3);
+  vozes[0].frequency.setTargetAtTime(n, AC.currentTime, .25);
+  vozes[1].frequency.setTargetAtTime(n * 1.19, AC.currentTime, .35);
+}
+
+// passagem secreta: só existe nos primeiros segundos de cada andar
+var LIMITE = 60, secreta = null, tAndar = 0;
+function criarSecreta(fila, dist, fim) {
+  tAndar = 0; secreta = null;
+  if (andar <= 1) return;
+  var usadas = chaves.map(function (k) { return Math.floor(k.position.x / C) + "," + Math.floor(k.position.z / C); });
+  var op = fila.filter(function (c) {
+    var paredes = mapa[c[0] + 1][c[1]] + mapa[c[0] - 1][c[1]] + mapa[c[0]][c[1] + 1] + mapa[c[0]][c[1] - 1];
+    return paredes === 3 && dist[c] >= 12 && dist[c] <= 40 && c !== fim && usadas.indexOf(String(c)) < 0;
+  });
+  if (!op.length) return;
+  var p = centro(op[Math.floor(rand() * op.length)]);
+  secreta = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3, 1.8), new THREE.MeshBasicMaterial({ transparent: true, opacity: .75, map: textura(128, 200, function (g) {
+    g.fillStyle = "#3b1466"; g.fillRect(0, 0, 128, 200);
+    g.strokeStyle = "#d59bff"; g.lineWidth = 6; g.strokeRect(8, 8, 112, 184);
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.font = "bold 24px Arial";
+    g.fillText("SECRETA", 64, 90); g.fillText("▼▼ 2", 64, 130);
+  }) }));
+  secreta.position.set(p.x, 1.5, p.z); grupo.add(secreta);
+}
+
 function criarAndar() {
   semente = andar * 7919 + 13;              // cada andar é sempre igual
   if (grupo) scene.remove(grupo);
@@ -194,7 +235,7 @@ function criarAndar() {
   });
   var a = centro(ini); pos.x = a.x; pos.z = a.z;
   yaw = !mapa[ini[0] + 1][ini[1]] ? -Math.PI / 2 : !mapa[ini[0] - 1][ini[1]] ? Math.PI / 2 : !mapa[ini[0]][ini[1] + 1] ? Math.PI : 0;
-  placa(); criarFantasmas(ini);
+  placa(); criarFantasmas(ini); criarSecreta(fila, dist, fim);
   diz(andar + "º andar. Ache " + total + (total > 1 ? " chaves." : " chave."));
 }
 function salvar() { try { localStorage.setItem("fuga50", JSON.stringify({ andar: andar, tempo: tempo })); } catch (e) {} }
@@ -209,7 +250,7 @@ document.querySelectorAll("#pad button").forEach(function (b) {
   b.onpointerup = b.onpointerleave = b.onpointercancel = function () { keys[b.dataset.k] = 0; };
 });
 function travar() { if (ren.domElement.requestPointerLock && !matchMedia("(pointer:coarse)").matches) ren.domElement.requestPointerLock(); }
-$("go").onclick = function () { $("ov").style.display = "none"; jogando = true; travar(); };
+$("go").onclick = function () { $("ov").style.display = "none"; jogando = true; travar(); iniciarSom(); };
 $("novo").onclick = function () { andar = 50; tempo = 0; salvar(); criarAndar(); $("go").onclick(); };
 ren.domElement.onclick = travar;
 addEventListener("mousemove", function (e) {
@@ -235,7 +276,13 @@ function loop(t) {
   requestAnimationFrame(loop);
   var dt = Math.min((t - antes) / 1000, .05); antes = t;
   if (jogando) {
-    tempo += dt;
+    tempo += dt; tAndar += dt;
+    if (secreta) {
+      if (tAndar > LIMITE) { grupo.remove(secreta); secreta = null; diz("A passagem secreta sumiu."); }
+      else if (Math.hypot(secreta.position.x - pos.x, secreta.position.z - pos.z) < 1.8) {
+        andar = Math.max(1, andar - 2); salvar(); criarAndar(); diz("Passagem secreta! Você pulou para o " + andar + "º andar.");
+      }
+    }
     yaw += ((keys.ArrowLeft || 0) - (keys.ArrowRight || 0)) * 2.2 * dt;
     var f = (keys.KeyW || keys.ArrowUp || 0) - (keys.KeyS || keys.ArrowDown || 0), l = (keys.KeyD || 0) - (keys.KeyA || 0);
     var v = (keys.ShiftLeft || keys.ShiftRight ? 10 : 6) * dt / (f && l ? 1.41 : 1);
@@ -263,10 +310,10 @@ function loop(t) {
     if (aviso > 0 && (aviso -= dt) <= 0) $("msg").textContent = "";
   }
   chaves.forEach(function (k) { k.rotation.y += dt * 2; });
-  moverFantasmas(dt, t);
+  moverFantasmas(dt, t); tocarSom();
   cam.position.set(pos.x, 1.8, pos.z); cam.rotation.set(pit, yaw, 0); luz.position.copy(cam.position);
   $("msg").style.display = $("msg").textContent ? "block" : "none";
-  $("hud").textContent = andar + "º andar   Chaves " + (total - chaves.length) + "/" + total + "   Tempo " + relogio();
+  $("hud").textContent = andar + "º andar   Chaves " + (total - chaves.length) + "/" + total + "   Tempo " + relogio() + (secreta ? "   Secreta " + Math.ceil(LIMITE - tAndar) + "s" : "");
   minimapa();
   ren.render(scene, cam);
 }
