@@ -1285,6 +1285,8 @@ st.appendChild(bP);
 bP.addEventListener("touchstart", function (e) { goAirport(); e.preventDefault(); }, { passive: false });
 $("bJ").addEventListener("touchstart", function () { brkBtn = true; });
 ["touchend", "touchcancel"].forEach(function (n) { $("bJ").addEventListener(n, function () { brkBtn = false; }); });
+if (location.search.indexOf("fuga") >= 0)
+  document.querySelector("#ov h1").textContent = "Você escapou do prédio!";
 /* ============ LOOP PRINCIPAL ============ */
 var last = performance.now(), tAll = 0;
 function loop(now) {
