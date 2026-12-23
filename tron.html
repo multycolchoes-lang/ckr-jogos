@@ -20,7 +20,7 @@
 <canvas id="arena" class="tron-canvas" width="900" height="540" aria-label="Arena do jogo Tron"></canvas>
 <div class="tron-score"><div><span class="cyan">JOGADOR AZUL</span><strong id="score0">0</strong><small id="name0">Jogador 1</small></div><div><span class="pink">JOGADOR ROSA</span><strong id="score1">0</strong><small id="name1">Jogador 2</small></div></div>
 <div class="tron-actions"><button id="ready" class="primary" disabled>Iniciar / Próxima rodada</button><button id="pause">Pausar</button></div>
-</section><aside class="tron-side"><div class="panel"><b>Controles</b><p class="hintline">Na câmera atrás da moto: ◀ ▶ (setas ou A e D) viram a moto e ▼ (seta para baixo ou S) olha para trás. Na visão de cima: setas ou W A S D indicam a direção, sem voltar para trás. Tecla V troca a câmera.</p>
+</section><aside class="tron-side"><div class="panel"><b>Controles</b><p class="hintline">Na câmera atrás da moto: ◀ ▶ (setas ou A e D) viram a moto e ▼ (seta para baixo ou S) olha para trás. Na visão de cima: setas ou W A S D indicam a direção, sem voltar para trás. Tecla V troca a câmera e M liga ou desliga o motor.</p>
 <div class="pad"><span class="empty"></span><button data-dir="up">▲</button><span class="empty"></span><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div></div>
 <div class="panel"><b>Como vencer</b><p class="hintline">Cada moto deixa uma trilha luminosa. Se bater na parede, no próprio rastro ou no rastro do adversário, perde a rodada. A partida termina quando alguém alcançar 5 pontos.</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div>
 </main>
@@ -168,7 +168,7 @@ function step(){
     if(state.scores.some(s=>s>=WIN))state.phase='matchover';
     hud();publish();return;
   }
-  next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});if(state.tick%5===0)CKRSound?.play('motor');
+  next.forEach((p,i)=>{p.x=targets[i].x;p.y=targets[i].y;p.trail.push(p.y*COLS+p.x)});
   state.players=next;state.tick++;
   draw();
   if(!solo){
@@ -367,6 +367,42 @@ camBtn.textContent='Ver de cima';camBtn.onclick=toggleCam;
 $('.tron-actions').appendChild(camBtn);
 document.addEventListener('keydown',e=>{
   if(e.target.tagName!=='INPUT'&&e.key.toLowerCase()==='v')toggleCam();
+});
+// ===== SOM DA MOTO (sintetizado) =====
+let ac=null,engine,filter,oscs=[],soundOn=true,lastDir='';
+function startAudio(){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  ac=new AC();
+  engine=ac.createGain();engine.gain.value=0;
+  filter=ac.createBiquadFilter();filter.type='lowpass';filter.frequency.value=700;filter.Q.value=8;
+  filter.connect(engine);engine.connect(ac.destination);
+  oscs=[['sawtooth',62],['sawtooth',62.8],['square',124]].map(([type,f])=>{
+    const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(filter);o.start();return o;
+  });
+  const lfo=ac.createOscillator(),depth=ac.createGain(); // pulsação elétrica
+  lfo.frequency.value=14;depth.gain.value=180;lfo.connect(depth);depth.connect(filter.frequency);lfo.start();
+}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,startAudio,{capture:true,passive:true}));
+setInterval(()=>{
+  if(!ac)return;
+  const on=soundOn&&!paused&&!document.hidden&&state?.phase==='playing';
+  engine.gain.setTargetAtTime(on?.07:0,ac.currentTime,.08);
+  if(!on)return;
+  const dir=state.players[me()].dir;
+  if(dir!==lastDir){ // acelerada a cada curva
+    lastDir=dir;
+    oscs.forEach((o,i)=>{const base=[62,62.8,124][i];o.frequency.cancelScheduledValues(ac.currentTime);o.frequency.setValueAtTime(base*1.7,ac.currentTime);o.frequency.exponentialRampToValueAtTime(base,ac.currentTime+.35)});
+  }
+},50);
+
+const sndBtn=document.createElement('button');
+const toggleSound=()=>{soundOn=!soundOn;sndBtn.textContent=soundOn?'Desligar motor':'Ligar motor'};
+sndBtn.textContent='Desligar motor';sndBtn.onclick=toggleSound;
+$('.tron-actions').appendChild(sndBtn);
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName!=='INPUT'&&e.key.toLowerCase()==='m')toggleSound();
 });
 draw();
 })();
