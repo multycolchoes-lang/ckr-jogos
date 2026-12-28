@@ -1,635 +1,115 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CKR Jogos"><title>CKR Sinuca</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a35"><link rel="apple-touch-icon" href="icon-192.png"></head><body><main class="game-shell">
-<div class="topbar"><div class="brand">🎱 CKR SINUCA</div><a href="index.html">← Menu de jogos</a></div><div class="room-actions panel">
-<select id="mode">
-  <option value="classic">Clássico (7 bolas)</option>
-  <option value="rapid">⚡ Bola 8 rápida (20s por jogada)</option>
-</select>
-<select id="view" title="Visão do jogo">
-  <option value="top">👁 Vista de cima</option>
-  <option value="fp">🎯 1ª pessoa</option>
-</select>
-<button id="find" class="primary">Encontrar adversário</button><button id="create">Criar sala privada</button>
-<input id="roomcode" placeholder="Código da sala"><button id="join">Entrar</button><button id="copylink">🔗 Copiar link</button>
-<select id="diff" title="Dificuldade do computador">
-  <option value="2">IA fácil</option>
-  <option value="1" selected>IA normal</option>
-  <option value="0.3">IA difícil</option>
-</select>
-<button id="cpu">🤖 Jogar contra o computador</button><button id="solo">Treinar sozinho</button><button id="precision">🎯 Desafio de precisão</button>
-<a href="index.html" class="btn">Menu</a></div><div id="roommsg" class="msg">Entre na conta pela página inicial e escolha encontrar adversário ou criar sala. Ou clique em "Jogar contra o computador" / "Treinar sozinho".</div>
-<div class="layout"><section class="playarea panel"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="msg" id="turn" style="flex:1;min-width:200px">Aguardando jogadores...</div><button id="viewtoggle" title="Trocar a visão a qualquer momento">🎥 1ª pessoa</button></div><div class="msg" id="timer"></div><canvas id="table" class="gamecanvas" width="900" height="500"></canvas><p class="small" id="help">Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.</p><div class="score" id="score">Bolas encaçapadas: 0 × 0</div></section>
-<aside class="side"><div class="panel"><b>Jogadores</b><p id="names">Aguardando sala...</p><hr><div id="chatlog" class="log"></div><div class="room-actions"><input id="chatinput" placeholder="Mensagem"><button id="chatsend">Enviar</button></div></div></aside></div></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="game-common.js"></script><script src="sound.js"></script><script src="pwa.js" defer></script><script>
-const cv=document.querySelector('#table'),ctx=cv.getContext('2d');
-cv.style.touchAction='none'; // o dedo arrasta a mira sem rolar a página
-let state=null,host=false,solo=false,cpu=false,aiTimer=null,drag=null,anim=false,spectating=false,pendingFinal=null,shotPot=0,lastT=0,acc=0;
-// Replay automático: grava a tacada e reproduz em câmera lenta quando alguma bola cai.
-let shotReplayFrames=[],shotHadPot=false,replayActive=false,replayLabelTimer=null;
-let mode='classic',turnLeft=0,turnTimer=null,timerRunning=false,level=0;
-const TURN_SECS=20;
-const W=900,H=500,R=13,STEP=1000/60,pockets=[[25,25],[450,18],[875,25],[25,475],[450,482],[875,475]];
-const dist=(dx,dy)=>Math.sqrt(dx*dx+dy*dy); // sem Math.hypot: resultado idêntico em todos os navegadores
-const myTurn=()=>solo?!(cpu&&state.turn===1):state.turn===(host?0:1);
-const hasOpponent=()=>solo||!!window.CKR_ROOM?.guest_id;
-const $=s=>document.querySelector(s);
+<script>
+// Efeitos gráficos da CKR Sinuca. Só mudam o desenho: a física e o modo online continuam iguais.
+(()=>{
+// ===== RUÍDO PROCEDURAL =====
+const sorteio=(i,j)=>{let n=Math.imul(i,374761393)+Math.imul(j,668265263);n=Math.imul(n^(n>>>13),1274126177);return((n^(n>>>16))>>>0)/4294967296};
+function ruido(u,v){const i=Math.floor(u),j=Math.floor(v);let a=u-i,b=v-j;a=a*a*(3-2*a);b=b*b*(3-2*b);const c=sorteio(i,j)+(sorteio(i+1,j)-sorteio(i,j))*a,d=sorteio(i,j+1)+(sorteio(i+1,j+1)-sorteio(i,j+1))*a;return c+(d-c)*b}
+const madeira=(x,y)=>x<18||x>W-18||y<18||y>H-18;
+// relevo: veios na madeira, fibras e leves ondulações no feltro
+const altura=(x,y)=>madeira(x,y)
+  ?(x<18||x>W-18?ruido(x/3,y/45):ruido(x/45,y/3))
+  :ruido(x/2,y/2)*.35+ruido(x/40,y/40)*.3;
+// ===== CÉU HDRI (procedural): sala escura com duas luminárias fortes =====
+function ceu(x,y){const lamp=(a,b)=>Math.exp(-((x-a)**2+(y-b)**2)*14)*2.2;return .12+lamp(-.45,-.5)+lamp(.55,-.3)*.5}
+const tons=v=>Math.max(0,Math.min(1,v*(2.51*v+.03)/(v*(2.43*v+.59)+.14)));
+const tela=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 
-// ---- sons (só tocam; não alteram a física, então não afetam a sincronia online) ----
-const lastSnd={};
-function snd(name,v){
-  const now=performance.now();
-  if((name==='ball'||name==='rail')&&now-(lastSnd[name]||0)<35)return; // evita chiado com muitas colisões
-  lastSnd[name]=now;
-  window.CKRSound?.play(name,v);
-}
-
-// ---- visão: "top" (de cima) ou "fp" (1ª pessoa). Só muda o desenho e a mira; a física é a mesma ----
-let view='top';
-try{view=localStorage.getItem('ckr_sinuca_view')==='fp'?'fp':'top'}catch(e){}
-// FP.cam = câmera usada enquanto as bolas rolam; FP.following = ainda seguindo
-// FP.target = bola que a branca atingiu primeiro (a câmera passa a seguir essa bola)
-const FP={aim:0,pull:0,cam:null,following:false,target:null,charge:null};
-const FP_BACK=120,FP_FOLLOW_BACK=95,FP_H=75,FP_PITCH=.38,FP_FOV=72*Math.PI/180,FP_RAIL=10,FP_MAXPULL=150;
-let fpDrag=null;
-const canAct=()=>!!state&&!anim&&state.winner===null&&hasOpponent()&&myTurn();
-function autoAim(){ // mira inicial: na bola mais próxima da branca
-  const c=state.balls[0];let best=null,bd=1e9;
-  for(const b of state.balls){if(b.n===0||b.gone)continue;const d=dist(b.x-c.x,b.y-c.y);if(d<bd){bd=d;best=b}}
-  return best?Math.atan2(best.y-c.y,best.x-c.x):0;
-}
-function fpReset(){if(!state)return;FP.cam=null;FP.following=false;FP.target=null;FP.pull=0;FP.aim=autoAim()}
-function fpPose(){const c=state.balls[0];return {x:c.x-Math.cos(FP.aim)*FP_BACK,y:c.y-Math.sin(FP.aim)*FP_BACK,z:FP_H,a:FP.aim}}
-// A câmera segue a bola branca até ela bater em outra bola; depois segue a bola que foi atingida,
-// por trás, virando suavemente na direção em que ela anda. Para quando a bola cai na caçapa.
-function updateFollow(){
-  if(!FP.following||!FP.cam||!state)return;
-  const t=FP.target||state.balls[0];
-  if(t.gone){FP.following=false;return} // a bola seguida caiu: a câmera congela onde está
-  const sp=dist(t.vx,t.vy);
-  if(sp>.6){
-    let d=Math.atan2(t.vy,t.vx)-FP.cam.a;
-    while(d>Math.PI)d-=2*Math.PI;
-    while(d<-Math.PI)d+=2*Math.PI;
-    FP.cam.a+=d*.12;
+function criarMesa(){
+  const c=tela(W,H),g=c.getContext('2d'),img=g.createImageData(W,H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const m=madeira(x,y),h=altura(x,y),forca=m?2.2:1.4;
+    // ===== MAPA DE NORMAIS =====
+    let nx=(h-altura(x+1,y))*forca,ny=(h-altura(x,y+1))*forca;const d=Math.hypot(nx,ny,1);nx/=d;ny/=d;const nz=1/d;
+    // ===== MAPA DE RUGOSIDADE ===== (madeira envernizada é lisa, feltro é áspero)
+    const rug=m?.3:.95;
+    // ===== OCLUSÃO DE AMBIENTE ===== (junto das tabelas e caçapas)
+    let ao=1;
+    if(!m){const borda=Math.min(x-18,W-18-x,y-18,H-18-y);ao=.55+.45*Math.min(1,borda/28)}
+    for(const [px,py] of pockets)ao*=.45+.55*Math.min(1,Math.max(0,(Math.hypot(x-px,y-py)-20)/22));
+    const luz=Math.max(0,-.4*nx-.5*ny+.77*nz);
+    const lampada=1.25-Math.hypot((x-W/2)/W,(y-H/2)/H)*.8;
+    const brilho=ceu(nx*3+(x/W-.5),ny*3+(y/H-.5))*(1-rug)*.3;
+    const base=m?[.48+h*.18,.26+h*.1,.12+h*.05]:[.05,.44,.27];
+    const k=(y*W+x)*4;
+    for(let q=0;q<3;q++)img.data[k+q]=tons(base[q]*(luz*.9+.2)*lampada*ao+brilho)*255;
+    img.data[k+3]=255;
   }
-  const wx=t.x-Math.cos(FP.cam.a)*FP_FOLLOW_BACK,wy=t.y-Math.sin(FP.cam.a)*FP_FOLLOW_BACK;
-  const k=FP.target?.3:1; // ao trocar para a bola atingida, a câmera desliza até ela
-  FP.cam.x+=(wx-FP.cam.x)*k;
-  FP.cam.y+=(wy-FP.cam.y)*k;
-  FP.cam.z=FP_H;
+  g.putImageData(img,0,0);return c;
 }
-function updateHelp(){
-  $('#help').textContent=view==='fp'
-    ?'1ª pessoa: arraste o dedo/mouse para os lados para mirar (ou use ← →). Puxe para baixo para dar força e solte para tacar. No teclado: segure Espaço e solte. Depois da tacada, a câmera acompanha a bola que foi atingida. Vence quem encaçapar 7 bolas.'
-    :'Toque/clique na bola branca e arraste para trás para mirar e definir a força. Solte para tacar. No celular, arraste o dedo. Vence quem encaçapar 7 bolas.';
-}
-function updateViewBtn(){$('#viewtoggle').textContent=view==='fp'?'🎥 Vista de cima':'🎥 1ª pessoa'}
-function setView(v){
-  view=v==='fp'?'fp':'top';
-  try{localStorage.setItem('ckr_sinuca_view',view)}catch(e){}
-  $('#view').value=view;drag=null;fpDrag=null;updateViewBtn();
-  if(!anim)fpReset();
-  updateHelp();draw();
-}
-
-// ---- estados iniciais ----
-function initial(m='classic'){
-  let balls=[{x:220,y:250,vx:0,vy:0,n:0}],n=1;
-  for(let row=0;row<5;row++)for(let j=0;j<=row;j++){
-    // a bola 8 (preta) fica no centro do triângulo: troca os números 5 e 8
-    const num=n===5?8:(n===8?5:n);
-    balls.push({x:625+row*24,y:250-row*14+j*28,vx:0,vy:0,n:num});
-    n++;
+// luz e sombra de cada bola, calculadas pixel a pixel
+function criarEsfera(){
+  const c=tela(64,64),g=c.getContext('2d'),img=g.createImageData(64,64);
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    const nx=(x-31.5)/31.5,ny=(y-31.5)/31.5,r=nx*nx+ny*ny;if(r>1)continue;
+    const nz=Math.sqrt(1-r),difusa=Math.max(0,-.4*nx-.5*ny+.77*nz);
+    const reflexo=ceu(2*nz*nx,2*nz*ny)*.45+Math.pow(1-nz,3)*.15;
+    const sombra=(1-difusa)*.65,claro=Math.min(.95,Math.max(0,reflexo-.08));
+    const a=claro+sombra*(1-claro),k=(y*64+x)*4;
+    img.data[k]=img.data[k+1]=img.data[k+2]=a?255*claro/a:0;img.data[k+3]=a*255;
   }
-  return {started:true,balls,turn:0,potted:[0,0],winner:null,mode:m};
+  g.putImageData(img,0,0);return c;
 }
-// Desafio de precisão: ajuste as posições e o limite de tacadas como quiser
-const LEVELS=[
-  {shots:3,balls:[[150,120]]},
-  {shots:4,balls:[[150,120],[150,380]]},
-  {shots:5,balls:[[150,120],[150,380],[700,120]]},
-  {shots:5,balls:[[450,100],[450,400],[700,250]]},
-  {shots:6,balls:[[300,120],[300,380],[600,120],[600,380]]},
-];
-function precisionState(lv){
-  const L=LEVELS[lv%LEVELS.length];
-  const balls=[{x:220,y:250,vx:0,vy:0,n:0}];
-  L.balls.forEach(([x,y],i)=>balls.push({x,y,vx:0,vy:0,n:i+1}));
-  return {started:true,balls,turn:0,potted:[0,0],winner:null,mode:'precision',shots:L.shots,level:lv};
-}
+const mesa=criarMesa(),esfera=criarEsfera();
 
-// ---- cores das bolas: a 8 é preta com número branco ----
-const ballColor=b=>b.n===0?'#fff':b.n===8?'#111':['#f6cf38','#e84436','#2779df','#8e44ad'][b.n%4];
-const numColor=b=>b.n===8?'#fff':(b.n%4===0?'#111':'#fff'); // número escuro só nas amarelas
-
-// ---- desenho: vista de cima ----
-function drawTop(){
-  ctx.clearRect(0,0,W,H);ctx.fillStyle='#754421';ctx.fillRect(0,0,W,H);ctx.fillStyle='#12633f';ctx.fillRect(18,18,W-36,H-36);
-  pockets.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,22,0,7);ctx.fillStyle='#080808';ctx.fill()});
-  (state?.balls||[]).forEach(b=>{
-    if(b.gone)return;
-    ctx.beginPath();ctx.arc(b.x,b.y,R,0,7);
-    ctx.fillStyle=ballColor(b);ctx.fill();
-    ctx.strokeStyle='#222';ctx.lineWidth=1;ctx.stroke();
-    if(b.n>0){ctx.fillStyle=numColor(b);ctx.font='11px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+4)}
-  });
-  if(drag&&state){
-    const cue=state.balls[0];
-    ctx.beginPath();ctx.moveTo(cue.x,cue.y);ctx.lineTo(drag.x,drag.y);ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
-    const dx=cue.x-drag.x,dy=cue.y-drag.y,l=dist(dx,dy)||1;
-    ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(cue.x,cue.y);ctx.lineTo(cue.x+dx/l*200,cue.y+dy/l*200);ctx.strokeStyle='#ffffff88';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
-  }
-}
-
-// ---- desenho: 1ª pessoa (câmera em perspectiva, desenhada no próprio canvas) ----
-function drawFP(){
-  const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#090d1c');bg.addColorStop(.5,'#1b1531');bg.addColorStop(1,'#241a12');
-  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-  if(!state)return;
-  const cue=state.balls[0],cam=(anim&&FP.cam)?FP.cam:fpPose();
-  const ca=Math.cos(cam.a),sa=Math.sin(cam.a),cp=Math.cos(FP_PITCH),sp=Math.sin(FP_PITCH);
-  const f=(W/2)/Math.tan(FP_FOV/2),NEAR=2;
-  // mundo (x,y,z com z para cima) -> espaço da câmera [direita, cima, frente]
-  const toCam=p=>{const vx=p[0]-cam.x,vy=p[1]-cam.y,vz=p[2]-cam.z;return [-vx*sa+vy*ca,vx*sp*ca+vy*sp*sa+vz*cp,vx*cp*ca+vy*cp*sa-vz*sp]};
-  const scr=c=>[W/2+c[0]/c[2]*f,H/2-c[1]/c[2]*f];
-  function clipNear(pts){
-    const out=[];
-    for(let i=0;i<pts.length;i++){
-      const a=pts[i],b=pts[(i+1)%pts.length],ai=a[2]>=NEAR,bi=b[2]>=NEAR;
-      if(ai)out.push(a);
-      if(ai!==bi){const t=(NEAR-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,NEAR])}
+// ===== PARTÍCULAS =====
+let parts=[],antes={},tempo=performance.now();
+function solta(x,y,n,cor,forca){for(let i=0;i<n&&parts.length<250;i++){const a=Math.random()*7,v=Math.random()*forca;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,v:.5,cor})}}
+function atualizaParticulas(){
+  const agora=performance.now(),dt=Math.min(.05,(agora-tempo)/1000);tempo=agora;
+  for(const b of state?.balls||[]){
+    const o=antes[b.n];
+    if(o){
+      if(b.gone&&!o.gone)solta(o.x,o.y,24,'#ffd36a',120);
+      else if(!b.gone&&Math.hypot(b.vx-o.vx,b.vy-o.vy)>1.5)solta(b.x,b.y,8,'#cfeaff',70);
     }
-    return out;
+    antes[b.n]={x:b.x,y:b.y,vx:b.vx,vy:b.vy,gone:b.gone};
   }
-  function poly(pts,fill,stroke){
-    const c=clipNear(pts.map(toCam));if(c.length<3)return;
-    ctx.beginPath();c.forEach((p,i)=>{const s=scr(p);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.closePath();
-    if(fill){ctx.fillStyle=fill;ctx.fill()}
-    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()}
-  }
-  function line3(a,b,style,w){
-    const c=clipNear([toCam(a),toCam(b)]);if(c.length<2)return;
-    const s0=scr(c[0]),s1=scr(c[1]);
-    ctx.beginPath();ctx.moveTo(s0[0],s0[1]);ctx.lineTo(s1[0],s1[1]);ctx.strokeStyle=style;ctx.lineWidth=w;ctx.stroke();
-  }
-
-  // feltro com gradiente (mais escuro ao longe) e linhas de grade para dar noção de profundidade
-  const fg=ctx.createLinearGradient(0,H*.18,0,H);fg.addColorStop(0,'#0b4a30');fg.addColorStop(1,'#1a8553');
-  poly([[18,18,0],[W-18,18,0],[W-18,H-18,0],[18,H-18,0]],fg,null);
-  for(let gx=18+(W-36)/8;gx<W-18;gx+=(W-36)/8)line3([gx,18,0],[gx,H-18,0],'rgba(255,255,255,.05)',1);
-  for(let gy=18+(H-36)/4;gy<H-18;gy+=(H-36)/4)line3([18,gy,0],[W-18,gy,0],'rgba(255,255,255,.05)',1);
-
-  // tabelas (madeira) e almofadas, da mais longe para a mais perto; só as faces voltadas para a câmera
-  const Z=FP_RAIL,woodTop='#8a5530',wood='#5b3519',cush='#0c5a37',cushLine='#083d25',faces=[];
-  const q=(a,b,c,d,n,fill,stk)=>faces.push({p:[a,b,c,d],n,fill,stk});
-  q([0,0,Z],[W,0,Z],[W,18,Z],[0,18,Z],[0,0,1],woodTop,wood);
-  q([0,H-18,Z],[W,H-18,Z],[W,H,Z],[0,H,Z],[0,0,1],woodTop,wood);
-  q([0,18,Z],[18,18,Z],[18,H-18,Z],[0,H-18,Z],[0,0,1],woodTop,wood);
-  q([W-18,18,Z],[W,18,Z],[W,H-18,Z],[W-18,H-18,Z],[0,0,1],woodTop,wood);
-  q([18,18,0],[W-18,18,0],[W-18,18,Z],[18,18,Z],[0,1,0],cush,cushLine);
-  q([18,H-18,0],[W-18,H-18,0],[W-18,H-18,Z],[18,H-18,Z],[0,-1,0],cush,cushLine);
-  q([18,18,0],[18,H-18,0],[18,H-18,Z],[18,18,Z],[1,0,0],cush,cushLine);
-  q([W-18,18,0],[W-18,H-18,0],[W-18,H-18,Z],[W-18,18,Z],[-1,0,0],cush,cushLine);
-  const vis=[];
-  for(const fc of faces){
-    const p0=fc.p[0],dx=cam.x-p0[0],dy=cam.y-p0[1],dz=cam.z-p0[2];
-    if(fc.n[0]*dx+fc.n[1]*dy+fc.n[2]*dz<=0)continue;
-    let zs=0;for(const p of fc.p)zs+=toCam(p)[2];
-    vis.push({fc,z:zs/4});
-  }
-  vis.sort((a,b)=>b.z-a.z).forEach(v=>poly(v.fc.p,v.fc.fill,v.fc.stk));
-
-  // caçapas
-  pockets.forEach(([px,py])=>{
-    const pts=[];for(let i=0;i<20;i++){const t=i/20*Math.PI*2;pts.push([px+Math.cos(t)*22,py+Math.sin(t)*22,Z+.2])}
-    poly(pts,'#050505',null);
-  });
-
-  // linha de mira (no chão) até a primeira bola ou tabela, com a "bola fantasma" no ponto de contato
-  const aiming=canAct();
-  const dx=Math.cos(FP.aim),dy=Math.sin(FP.aim);
-  let ghost=null;
-  if(aiming){
-    let tEnd=700;
-    for(const t of [(18+R-cue.x)/dx,(W-18-R-cue.x)/dx,(18+R-cue.y)/dy,(H-18-R-cue.y)/dy])if(t>0&&t<tEnd)tEnd=t;
-    for(const b of state.balls){
-      if(b.n===0||b.gone)continue;
-      const tx=b.x-cue.x,ty=b.y-cue.y,proj=tx*dx+ty*dy;
-      if(proj<=0)continue;
-      const perp=dist(tx-dx*proj,ty-dy*proj);
-      if(perp<2*R){const hit=proj-Math.sqrt(4*R*R-perp*perp);if(hit>0&&hit<tEnd){tEnd=hit;ghost=[cue.x+dx*hit,cue.y+dy*hit]}}
-    }
-    for(let t=R+6;t<tEnd;t+=22)line3([cue.x+dx*t,cue.y+dy*t,.6],[cue.x+dx*Math.min(tEnd,t+11),cue.y+dy*Math.min(tEnd,t+11),.6],'rgba(255,255,255,.75)',2);
-  }
-
-  // bolas (sombra + esfera), da mais longe para a mais perto
-  const list=[];
-  for(const b of state.balls){if(b.gone)continue;const c=toCam([b.x,b.y,R]);if(c[2]>=NEAR)list.push({b,c})}
-  list.sort((a,b)=>b.c[2]-a.c[2]);
-  for(const {b,c} of list){
-    const s=scr(c),rp=R*f/c[2];
-    const gc=toCam([b.x,b.y,0]);
-    if(gc[2]>=NEAR){
-      const gs=scr(gc),rx=rp*1.05,hd=dist(b.x-cam.x,b.y-cam.y),ry=rx*Math.max(.18,cam.z/dist(hd,cam.z));
-      ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(gs[0],gs[1],rx,ry,0,0,7);ctx.fill();
-    }
-    ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fillStyle=ballColor(b);ctx.fill();
-    let g=ctx.createRadialGradient(s[0]-rp*.35,s[1]-rp*.4,rp*.05,s[0]-rp*.25,s[1]-rp*.3,rp*.9);
-    g.addColorStop(0,'rgba(255,255,255,.55)');g.addColorStop(.4,'rgba(255,255,255,0)');
-    ctx.fillStyle=g;ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fill();
-    g=ctx.createRadialGradient(s[0],s[1],rp*.55,s[0],s[1],rp);
-    g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.5)');
-    ctx.fillStyle=g;ctx.beginPath();ctx.arc(s[0],s[1],rp,0,7);ctx.fill();
-    if(b.n>0&&rp>5){ctx.fillStyle=numColor(b);ctx.font='bold '+Math.round(rp*.85)+'px Arial';ctx.textAlign='center';ctx.fillText(b.n,s[0],s[1]+rp*.3)}
-  }
-  if(ghost){
-    const gc=toCam([ghost[0],ghost[1],R]);
-    if(gc[2]>=NEAR){const gs=scr(gc);ctx.beginPath();ctx.arc(gs[0],gs[1],R*f/gc[2],0,7);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=2;ctx.stroke()}
-  }
-
-  // taco: aparece atrás da bola branca e recua conforme a força
-  if(aiming&&!anim){
-    const pullW=FP.pull*.45,tip=R+3+pullW,len=230;
-    const rx=-dy,ry=dx; // direção "direita" no plano da mesa
-    const P=(d,wd,z)=>[cue.x-dx*d+rx*wd,cue.y-dy*d+ry*wd,z];
-    const zT=R+1,zB=R+34;
-    poly([P(tip,-1.7,zT),P(tip,1.7,zT),P(tip+len,4.2,zB),P(tip+len,-4.2,zB)],'#d9b27c','#6b4423');
-    poly([P(tip,-1.7,zT),P(tip,1.7,zT),P(tip+7,1.9,zT+.4),P(tip+7,-1.9,zT+.4)],'#3a7bd5',null);
-  }
-
-  // barra de força e instrução
-  if(aiming){
-    ctx.fillStyle='rgba(8,12,24,.7)';ctx.fillRect(W/2-110,10,220,18);
-    const pw=Math.min(1,FP.pull/FP_MAXPULL),pg=ctx.createLinearGradient(W/2-104,0,W/2+104,0);
-    pg.addColorStop(0,'#35d07f');pg.addColorStop(.6,'#f2d12e');pg.addColorStop(1,'#e8453a');
-    ctx.fillStyle=pg;ctx.fillRect(W/2-104,14,208*pw,10);
-    ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(W/2-110,10,220,18);
-    if(FP.pull<10){ctx.fillStyle='rgba(255,255,255,.85)';ctx.font='15px Arial';ctx.textAlign='center';ctx.fillText('← → mire   •   puxe ↓ para dar força e solte',W/2,46)}
-  }
+  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.v-=dt});parts=parts.filter(p=>p.v>0);
 }
-function draw(){view==='fp'?drawFP():drawTop()}
-
-function nameOf(i){
-  if(cpu)return i===0?'Você':'🤖 Computador';
-  return i===0?(window.CKR_ROOM?.host_nick||'Jogador 1'):(window.CKR_ROOM?.guest_nick||'Jogador 2');
+function ponto(x,y,r,cor){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=cor;ctx.fill()}
+// ===== DISPERSÃO DE LUZ =====
+function luzes(y){
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  for(const x of [W*.3,W*.7]){const g=ctx.createRadialGradient(x,y,0,x,y,280);g.addColorStop(0,'rgba(255,225,170,.16)');g.addColorStop(1,'rgba(255,225,170,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+  ctx.restore();
 }
-function updateTimerHud(){
-  const el=$('#timer');
-  if(!state){el.textContent='';return}
-  if(state.mode==='precision')el.textContent='🎯 Fase '+(state.level+1)+' · Tacadas restantes: '+state.shots;
-  else if(state.mode==='rapid')el.textContent='⏱ '+turnLeft+'s';
-  else el.textContent='';
-}
-function updateHud(){
-  if(!state)return;
-  const t=$('#turn');
-  if(state.mode==='precision'){
-    if(state.winner===0)t.textContent='✅ Fase concluída! Clique em "Desafio de precisão" para a próxima.';
-    else if(state.winner===1)t.textContent='❌ Acabaram as tacadas. Clique em "Desafio de precisão" para tentar de novo.';
-    else t.textContent='Encaçape todas as bolas dentro do limite de tacadas.';
-    $('#score').textContent='Bolas encaçapadas: '+state.potted[0];
-    $('#names').textContent='Desafio de precisão (solo)';
-    updateTimerHud();draw();return;
-  }
-  if(state.winner!==null)t.textContent='Partida encerrada! Vencedor: '+nameOf(state.winner);
-  else if(!hasOpponent())t.textContent='Aguardando adversário entrar na sala...';
-  else t.textContent='Vez de '+nameOf(state.turn)+(myTurn()&&!solo?' (sua vez)':'')+(cpu&&state.turn===0?' (sua vez)':'');
-  $('#score').textContent=`Bolas encaçapadas: ${state.potted[0]} × ${state.potted[1]}`;
-  $('#names').textContent=cpu?'Você × 🤖 Computador':solo?'Modo treino (2 jogadores no mesmo aparelho)':nameOf(0)+' × '+(window.CKR_ROOM?.guest_nick||'Aguardando...');
-  updateTimerHud();draw();
+// ===== CORREÇÃO DE COR =====
+function corrige(){
+  ctx.save();ctx.globalCompositeOperation='soft-light';ctx.fillStyle='rgba(255,150,60,.35)';ctx.fillRect(0,0,W,H);ctx.restore();
+  const g=ctx.createRadialGradient(W/2,H/2,220,W/2,H/2,540);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(3,6,18,.6)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
 }
 
-// ---- timer da Bola 8 rápida ----
-function stopTurnTimer(){clearInterval(turnTimer);timerRunning=false}
-function startTurnTimer(){
-  stopTurnTimer();
-  mode=state?.mode||mode;
-  turnLeft=TURN_SECS;
-  updateTimerHud();
-  if(mode!=='rapid'||!state||state.winner!==null)return;
-  timerRunning=true;
-  turnTimer=setInterval(()=>{
-    if(anim||!state||state.winner!==null||!hasOpponent())return; // não conta durante a bola rolando
-    turnLeft--;updateTimerHud();
-    if(turnLeft<=0){
-      stopTurnTimer();
-      drag=null;fpDrag=null;FP.pull=0;
-      // só quem está na vez passa a jogada e avisa o outro
-      if((solo&&!cpu)||myTurn()){
-        state.turn=1-state.turn;fpReset();updateHud();
-        gameSendState(state);startTurnTimer();maybeAI();
-      }
-    }
-  },1000);
-}
-
-// Um passo fixo de física (1/60 s). Determinístico: os dois navegadores chegam ao mesmo resultado.
-function stepPhysics(){
-  let moving=false;
-  for(const b of state.balls){
-    if(b.gone)continue;
-    b.x+=b.vx;b.y+=b.vy;b.vx*=.985;b.vy*=.985;
-    if(Math.abs(b.vx)+Math.abs(b.vy)>.18)moving=true;else b.vx=b.vy=0;
-    if(b.x<R+18){b.x=R+18;if(b.vx<-1)snd('rail',Math.min(.08,.02+-b.vx*.006));b.vx=Math.abs(b.vx)*.9}
-    if(b.x>W-R-18){b.x=W-R-18;if(b.vx>1)snd('rail',Math.min(.08,.02+b.vx*.006));b.vx=-Math.abs(b.vx)*.9}
-    if(b.y<R+18){b.y=R+18;if(b.vy<-1)snd('rail',Math.min(.08,.02+-b.vy*.006));b.vy=Math.abs(b.vy)*.9}
-    if(b.y>H-R-18){b.y=H-R-18;if(b.vy>1)snd('rail',Math.min(.08,.02+b.vy*.006));b.vy=-Math.abs(b.vy)*.9}
-    for(const [x,y] of pockets){
-      if(dist(b.x-x,b.y-y)<22){
-        snd('pocket');
-        shotHadPot=true; // inclui a branca e todas as bolas coloridas
-        if(b.n===0){if(!FP.target)FP.following=false;b.x=220;b.y=250;b.vx=b.vy=0} // branca caiu antes de bater em alguém: a câmera para
-        else{b.gone=true;b.vx=b.vy=0;state.potted[state.turn]++}
-        break;
-      }
-    }
+drawTop=function(){
+  atualizaParticulas();
+  ctx.clearRect(0,0,W,H);ctx.drawImage(mesa,0,0);
+  pockets.forEach(([x,y])=>{const g=ctx.createRadialGradient(x,y,4,x,y,23);g.addColorStop(0,'#000');g.addColorStop(.8,'#070707');g.addColorStop(1,'#3a2a18');ponto(x,y,23,g)});
+  const bolas=(state?.balls||[]).filter(b=>!b.gone);
+  // ===== SOMBRAS SUAVES =====
+  for(const b of bolas){const x=b.x+6,y=b.y+8,g=ctx.createRadialGradient(x,y,3,x,y,R*1.6);g.addColorStop(0,'rgba(0,0,0,.55)');g.addColorStop(1,'rgba(0,0,0,0)');ponto(x,y,R*1.6,g)}
+  // ===== REFLEXO PLANAR ===== (discreto, como num feltro encerado)
+  ctx.globalAlpha=.16;for(const b of bolas)ponto(b.x,b.y+R*1.7,R*.9,ballColor(b));ctx.globalAlpha=1;
+  for(const b of bolas){
+    // ===== DESFOQUE DE MOVIMENTO =====
+    if(Math.hypot(b.vx,b.vy)>1.5){for(let i=4;i>0;i--){ctx.globalAlpha=.3-i*.055;ponto(b.x-b.vx*i*.6,b.y-b.vy*i*.6,R,ballColor(b))}ctx.globalAlpha=1}
+    ponto(b.x,b.y,R,ballColor(b));
+    if(b.n>0){ponto(b.x,b.y,6.5,b.n===8?'#222':'#f4efe2');ctx.fillStyle=b.n===8?'#fff':'#111';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.fillText(b.n,b.x,b.y+3)}
+    ctx.drawImage(esfera,b.x-R,b.y-R,R*2,R*2);
   }
-  for(let i=0;i<state.balls.length;i++)for(let j=i+1;j<state.balls.length;j++){
-    const a=state.balls[i],b=state.balls[j];if(a.gone||b.gone)continue;
-    const dx=b.x-a.x,dy=b.y-a.y,d=dist(dx,dy);
-    if(d&&d<2*R){
-      const nx=dx/d,ny=dy/d,o=(2*R-d)/2;
-      a.x-=nx*o;a.y-=ny*o;b.x+=nx*o;b.y+=ny*o;
-      const rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
-      if(rel>0){
-        a.vx-=rel*nx;a.vy-=rel*ny;b.vx+=rel*nx;b.vy+=rel*ny;moving=true;snd('ball',Math.min(.1,.025+rel*.008));
-        if(a.n===0&&!FP.target&&FP.following)FP.target=b; // primeira bola tocada pela branca: a câmera passa a seguir ela
-      }
-    }
-  }
-  return moving;
-}
-function loop(t){
-  if(!anim)return;
-  acc+=Math.min(100,t-lastT);lastT=t;
-  let moving=true;
-  while(acc>=STEP&&moving){acc-=STEP;moving=stepPhysics()}
-  updateFollow();
-  draw();
-  // Guarda o estado visual de cada instante da tacada. O replay é local em cada tela,
-  // portanto funciona também quando os dois jogadores estão online.
-  captureReplayFrame();
-  if(moving)requestAnimationFrame(loop);else endShot();
-}
-function cloneGameState(){return JSON.parse(JSON.stringify(state))}
-function captureReplayFrame(){
-  if(!state)return;
-  if(shotReplayFrames.length>=1200)shotReplayFrames.shift();
-  shotReplayFrames.push({state:cloneGameState(),cam:FP.cam?{x:FP.cam.x,y:FP.cam.y,z:FP.cam.z,a:FP.cam.a}:null});
-}
-function startAnim(){
-  // na 1ª pessoa a câmera começa atrás da bola branca e depois segue a bola que ela atingir
-  if(state){FP.cam=fpPose();FP.following=true;FP.target=null}
-  shotReplayFrames=[];shotHadPot=false;replayActive=false;
-  captureReplayFrame();
-  anim=true;acc=0;lastT=performance.now();requestAnimationFrame(loop)
-}
-function playShotReplay(onComplete){
-  if(!shotHadPot||shotReplayFrames.length<3){onComplete();return}
-  replayActive=true;anim=true;
-  const frames=shotReplayFrames.slice();
-  const finalState=cloneGameState();
-  let index=0,last=0,accum=0;
-  // 30 quadros por segundo usando a gravação de aproximadamente 60 fps = meia velocidade.
-  function replayFrame(now){
-    if(!replayActive)return;
-    if(!last)last=now;
-    accum+=Math.min(100,now-last);last=now;
-    while(accum>=1000/30&&index<frames.length-1){accum-=1000/30;index++}
-    const frame=frames[index];
-    state=frame.state;
-    if(frame.cam){FP.cam={...frame.cam};FP.following=false;FP.target=null}
-    draw();
-    ctx.save();
-    ctx.fillStyle='rgba(5,10,22,.78)';ctx.fillRect(W/2-105, H-48, 210, 32);
-    ctx.fillStyle='#fff';ctx.font='bold 17px Arial';ctx.textAlign='center';ctx.fillText('▶ REPLAY • CÂMERA LENTA',W/2,H-27);
-    ctx.restore();
-    if(index<frames.length-1)requestAnimationFrame(replayFrame);
-    else{
-      replayActive=false;anim=false;state=finalState;
-      shotReplayFrames=[];shotHadPot=false;
-      onComplete();
-    }
-  }
-  requestAnimationFrame(replayFrame);
-}
-
-function resolveTurn(){
-  if(state.mode==='precision'){
-    state.shots--;
-    const left=state.balls.some(b=>b.n>0&&!b.gone);
-    if(!left){state.winner=0;level++;window.CKRSound?.play('win')} // venceu a fase
-    else if(state.shots<=0){state.winner=1}                        // acabaram as tacadas
-    return;
-  }
-  const scored=state.potted[state.turn]>shotPot;
-  if(state.potted[state.turn]>=7){state.winner=state.turn;window.CKRSound?.play('win')}
-  else if(!scored)state.turn=1-state.turn; // quem encaçapa joga de novo
-}
-function finishShotAfterReplay(){
-  anim=false;
-  if(spectating){ // quem assiste usa o estado oficial enviado por quem tacou
-    spectating=false;
-    if(pendingFinal){state=pendingFinal;pendingFinal=null}else resolveTurn();
-    fpReset();updateHud();startTurnTimer();return;
-  }
-  resolveTurn();fpReset();updateHud();gameSendState(state);
-  startTurnTimer();
-  maybeAI();
-}
-function endShot(){
-  // Se qualquer bola caiu, todos assistem ao replay antes de liberar a próxima jogada.
-  if(shotHadPot){playShotReplay(finishShotAfterReplay);return}
-  shotReplayFrames=[];finishShotAfterReplay();
-}
-
-// ---- adversário controlado pelo computador ----
-function maybeAI(){
-  clearTimeout(aiTimer);
-  if(cpu&&solo&&state&&state.winner===null&&state.turn===1&&!anim)aiTimer=setTimeout(aiShoot,1000);
-}
-function segDist(px,py,ax,ay,bx,by){
-  const vx=bx-ax,vy=by-ay,l2=vx*vx+vy*vy||1;
-  let t=((px-ax)*vx+(py-ay)*vy)/l2;t=Math.max(0,Math.min(1,t));
-  return dist(px-(ax+vx*t),py-(ay+vy*t));
-}
-function aiShoot(){
-  if(!cpu||!state||anim||state.winner!==null||state.turn!==1)return;
-  const DIFF=parseFloat($('#diff').value)||1; // 2 fácil · 1 normal · 0.3 difícil
-  const cue=state.balls[0],live=state.balls.filter(b=>b.n>0&&!b.gone);
-  if(!live.length)return;
-  let best=null;
-  // procura a melhor combinação bola + caçapa (bola fantasma atrás da bola alvo)
-  for(const t of live)for(const [px,py] of pockets){
-    const tx=px-t.x,ty=py-t.y,td=dist(tx,ty)||1,ux=tx/td,uy=ty/td;
-    const gx=t.x-ux*2*R,gy=t.y-uy*2*R;
-    if(gx<R+18||gx>W-R-18||gy<R+18||gy>H-R-18)continue;
-    const cx=gx-cue.x,cy=gy-cue.y,cd=dist(cx,cy);
-    if(cd<4)continue;
-    const dot=(cx/cd)*ux+(cy/cd)*uy; // 1 = tacada reta; menor = corte mais difícil
-    if(dot<.35)continue;
-    let blocked=false;
-    for(const o of live){
-      if(o===t)continue;
-      if(segDist(o.x,o.y,cue.x,cue.y,gx,gy)<2*R-2||segDist(o.x,o.y,t.x,t.y,px,py)<2*R-2){blocked=true;break}
-    }
-    if(blocked)continue;
-    const score=dot*100-(cd+td)*.04;
-    if(!best||score>best.score)best={score,ax:gx,ay:gy,total:cd+td,err:.025};
-  }
-  if(!best){ // sem jogada limpa: bate na bola mais próxima
-    let n=live[0],nd=1e9;
-    for(const b of live){const d=dist(b.x-cue.x,b.y-cue.y);if(d<nd){nd=d;n=b}}
-    best={ax:n.x,ay:n.y,total:nd+150,err:.08};
-  }
-  const ang=Math.atan2(best.ay-cue.y,best.ax-cue.x)+(Math.random()-.5)*2*best.err*DIFF;
-  const power=Math.max(6,Math.min(16,best.total/66.7*1.6+2));
-  cue.vx=Math.cos(ang)*power;cue.vy=Math.sin(ang)*power;
-  shotPot=state.potted[state.turn];
-  FP.aim=ang; // na 1ª pessoa você vê a tacada do computador de trás da bola branca
-  snd('shot',.03+power/18*.08);
-  startAnim();
-}
-
-// ---- entrada do jogador ----
-function pointer(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
-// executa a tacada (usado pelas duas visões) e avisa o adversário online
-function takeShot(vx,vy,power){
-  const cue=state.balls[0];
-  // Envia SÓ a tacada (mensagem pequena e instantânea) com o estado de partida.
-  if(!solo&&window.CKR_CHANNEL&&window.CKR_ME){
-    const base=JSON.parse(JSON.stringify(state));
-    CKR.broadcast(window.CKR_CHANNEL,'state',{sender:window.CKR_ME.id,state:{shot:{vx,vy},base}}).catch(()=>{});
-  }
-  cue.vx=vx;cue.vy=vy;shotPot=state.potted[state.turn];
-  snd('shot',.03+power/18*.08);
-  startAnim();
-}
-cv.onpointerdown=e=>{
-  if(view==='fp'){
-    if(!canAct())return;
-    if(document.activeElement&&document.activeElement!==document.body&&document.activeElement.blur)document.activeElement.blur();
-    fpDrag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);e.preventDefault();return;
-  }
-  if(!state||anim||state.winner!==null||!hasOpponent()||!myTurn())return;
-  const p=pointer(e),cue=state.balls[0];
-  if(dist(p.x-cue.x,p.y-cue.y)<45){drag=p;cv.setPointerCapture(e.pointerId);e.preventDefault()}
-};
-cv.onpointermove=e=>{
-  if(view==='fp'){
-    if(!fpDrag)return;
-    const r=cv.getBoundingClientRect(),k=W/r.width,dx=(e.clientX-fpDrag.x)*k,dy=(e.clientY-fpDrag.y)*k;
-    fpDrag.x=e.clientX;fpDrag.y=e.clientY;
-    FP.aim+=dx*.0018*(FP.pull>20?.4:1);                       // com força armada, a mira fica mais fina
-    FP.pull=Math.max(0,Math.min(FP_MAXPULL,FP.pull+dy));      // arrastar para baixo = puxar o taco
-    draw();return;
-  }
-  if(drag){drag=pointer(e);draw()}
-};
-function fpRelease(){
-  const ok=canAct()&&FP.pull>=10;
-  const power=Math.min(18,FP.pull*.12),vx=Math.cos(FP.aim)*power,vy=Math.sin(FP.aim)*power;
-  FP.pull=0;
-  if(ok)takeShot(vx,vy,power);else draw();
-}
-cv.onpointerup=e=>{
-  if(view==='fp'){if(!fpDrag)return;fpDrag=null;fpRelease();return}
-  if(!drag)return;
-  const p=pointer(e),cue=state.balls[0],dx=cue.x-p.x,dy=cue.y-p.y,len=dist(dx,dy);
-  drag=null;
-  if(len<8){draw();return}
-  const power=Math.min(18,len*.12),vx=dx/len*power,vy=dy/len*power;
-  takeShot(vx,vy,power);
-};
-cv.onpointercancel=()=>{drag=null;fpDrag=null;FP.pull=0;draw()};
-
-// teclado (1ª pessoa): ← → mira, segurar Espaço dá força e soltar tira
-const typing=()=>/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName||'');
-addEventListener('keydown',e=>{
-  if(view!=='fp'||typing())return;
-  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-    if(!canAct())return;
-    FP.aim+=(e.key==='ArrowLeft'?-1:1)*(FP.pull>20?.004:.012);draw();e.preventDefault();
-  }else if(e.code==='Space'&&!e.repeat&&canAct()){
-    e.preventDefault();clearInterval(FP.charge);
-    FP.charge=setInterval(()=>{FP.pull=Math.min(FP_MAXPULL,FP.pull+3);draw()},30);
-  }
-});
-addEventListener('keyup',e=>{
-  if(e.code==='Space'&&FP.charge){clearInterval(FP.charge);FP.charge=null;if(view==='fp')fpRelease()}
-});
-
-window.CKR_REMOTE_STATE=(s)=>{
-  if(!s)return;
-  if(s.shot){ // o adversário tacou: simula o mesmo movimento aqui, ao vivo
-    drag=null;fpDrag=null;state=s.base;mode=state.mode||'classic';
-    const cue=state.balls[0];cue.vx=s.shot.vx;cue.vy=s.shot.vy;
-    shotPot=state.potted[state.turn];spectating=true;pendingFinal=null;
-    FP.pull=0;FP.aim=Math.atan2(s.shot.vy,s.shot.vx); // na 1ª pessoa você vê a tacada dele de trás da bola branca
-    snd('shot',.03+dist(s.shot.vx,s.shot.vy)/18*.08);
-    updateHud();startAnim();return;
-  }
-  if(anim){if(spectating)pendingFinal=s;return}
-  state=s;mode=state.mode||'classic';fpReset();updateHud();startTurnTimer();
-};
-
-// ---- modos locais ----
-function startLocal(vsCpu){
-  clearTimeout(aiTimer);stopTurnTimer();
-  solo=true;cpu=vsCpu;host=true;anim=false;
-  state=initial($('#mode').value);mode=state.mode;fpReset();
-  $('#roommsg').textContent=vsCpu
-    ?'Você joga contra o computador. '+(view==='fp'?'Arraste para os lados para mirar e puxe para baixo para tacar.':'Clique na bola branca e arraste para trás para tacar.')
-    :'Modo treino: os dois jogadores jogam neste aparelho. '+(view==='fp'?'Arraste para os lados para mirar e puxe para baixo para tacar.':'Clique na bola branca e arraste para trás.');
-  window.CKRSound?.play('click');
-  updateHud();startTurnTimer();
-}
-$('#solo').onclick=()=>startLocal(false);
-$('#cpu').onclick=()=>startLocal(true);
-$('#precision').onclick=()=>{
-  clearTimeout(aiTimer);stopTurnTimer();
-  solo=true;cpu=false;host=true;anim=false;
-  state=precisionState(level);mode='precision';fpReset();
-  $('#roommsg').textContent='Desafio de precisão: encaçape todas as bolas dentro do limite de tacadas.';
-  window.CKRSound?.play('click');
-  updateHud();
-};
-
-// ---- escolha da visão (vale também no meio da partida: só muda o desenho) ----
-$('#view').onchange=()=>setView($('#view').value);
-$('#viewtoggle').onclick=()=>setView(view==='fp'?'top':'fp');
-
-// ---- sala online ----
-setupRoomUI('sinuca',{
-  initialState:()=>initial($('#mode').value),
-  onReady:(room,isHost)=>{
-    clearTimeout(aiTimer);solo=false;cpu=false;host=isHost;
-    state=room.state;mode=state.mode||'classic';fpReset();
-    updateHud();startTurnTimer();
-  }
-});
-window.CKR_ROOM_UPDATED=(room)=>{
-  if(room.status==='playing'&&room.guest_id){
-    $('#roommsg').textContent='Adversário conectado. Partida liberada.';
-    updateHud();
-    if(!timerRunning)startTurnTimer();
+  ctx.save();ctx.globalCompositeOperation='lighter';parts.forEach(p=>{ctx.globalAlpha=p.v*2;ponto(p.x,p.y,2,p.cor)});ctx.restore();
+  luzes(H*.45);corrige();
+  if(drag&&state){ // linha de mira (mesma de antes)
+    const c=state.balls[0],dx=c.x-drag.x,dy=c.y-drag.y,l=dist(dx,dy)||1;
+    ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(drag.x,drag.y);ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
+    ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(c.x+dx/l*200,c.y+dy/l*200);ctx.strokeStyle='#ffffff88';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
   }
 };
+// 1ª pessoa: mantém o desenho original e acrescenta luz e cor
+const fpOriginal=drawFP;
+drawFP=function(){fpOriginal();atualizaParticulas();luzes(H*.15);corrige()};
 
-// ---- entrar / copiar link da sala ----
-$('#copylink').onclick=async()=>{
-  const code=(window.CKR_ROOM?.id||$('#roomcode').value||'').toString().trim();
-  if(!code){$('#roommsg').textContent='Crie uma sala (ou digite o código) para gerar o link.';return}
-  const url=location.origin+location.pathname+'?sala='+encodeURIComponent(code);
-  try{await navigator.clipboard.writeText(url);$('#roommsg').textContent='Link copiado: '+url}
-  catch(e){$('#roommsg').textContent='Copie o link: '+url}
-};
-const salaParam=new URLSearchParams(location.search).get('sala');
-if(salaParam){
-  $('#roomcode').value=salaParam;
-  setTimeout(()=>$('#join').click(),800); // espera o login carregar
-}
-
-gameChat();
-$('#view').value=view;updateHelp();updateViewBtn();
+// mantém as partículas se mexendo depois que as bolas param
+(function quadro(){if(parts.length&&!anim&&!replayActive)draw();requestAnimationFrame(quadro)})();
 draw();
-</script></body></html>
+})();
+</script>
+</body></html>
