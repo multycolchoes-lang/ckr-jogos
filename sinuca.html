@@ -21,7 +21,7 @@ input{accent-color:var(--latao);width:130px;vertical-align:middle}
 <button id="v1" class="on">1ª pessoa</button><button id="v3">3ª pessoa</button>
 <button id="esq" aria-label="Ajuste fino à esquerda">◀</button><button id="dir" aria-label="Ajuste fino à direita">▶</button>
 <label>Força <input id="forca" type="range" min="5" max="100" value="60"></label>
-<button id="tacar">Tacar</button><button id="novo">Novo jogo</button><button id="mudo">Som: ligado</button>
+<button id="tacar">Tacar</button><select id="jogo" aria-label="Tipo de jogo" style="font:inherit;padding:7px;background:#1e140e;color:#f1e8d8;border:1px solid #c9a45c"><option value="8">Bola 8</option><option value="9">Bola 9</option><option value="par">Par ou Ímpar</option><option value="br">Brasileira (simplificada)</option></select><button id="novo">Novo jogo</button><button id="mudo">Som: ligado</button>
 <select id="mesa" aria-label="Modo de jogo" disabled style="font:inherit;padding:7px;background:#1e140e;color:#f1e8d8;border:1px solid #c9a45c"><option value="">Local (mesmo aparelho)</option><option value="1">Online: mesa 1</option><option value="2">Online: mesa 2</option><option value="3">Online: mesa 3</option><option value="4">Online: mesa 4</option></select>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -79,42 +79,7 @@ const p=new THREE.PMREMGenerator(rend);cena.environment=p.fromScene(amb,.03).tex
 const aoTex=tex(128,128,g=>{const r=g.createRadialGradient(64,64,4,64,64,64);r.addColorStop(0,'rgba(0,0,0,.75)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128)});
 function ao(w,h,x,y,z,op=1){const m=add(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:aoTex,transparent:true,opacity:op,depthWrite:false}),x,y,z,false);m.rotation.x=-Math.PI/2;m.receiveShadow=false;return m}
 ao(4.2,2.8,0,-.729,0);for(const s of[-1,1]){ao(W*1.5,.13,0,.0008,s*(hh-.005),.8);ao(.13,H*1.5,s*(hw-.005),.0009,0,.8)}
-// Luz volumétrica: ray marching com dispersão de Henyey-Greenstein
-const tempo={value:0},lustres=[];
-for(const x of[-.65,.65]){
- const v=new THREE.Mesh(new THREE.BoxGeometry(2,1.5,2),new THREE.ShaderMaterial({uniforms:{L:{value:new V3(x,1.5,0)},t:tempo},side:THREE.BackSide,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,
- vertexShader:'varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
- fragmentShader:`uniform vec3 L;uniform float t;varying vec3 w;
- float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}
- float n(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
- void main(){vec3 ro=cameraPosition,rd=normalize(w-ro),a=(L-vec3(1,1.5,1)-ro)/rd,b=(L+vec3(1,0,1)-ro)/rd,mn=min(a,b),mx=max(a,b);
- float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(mx.x,min(mx.y,mx.z));if(rd.y<0.)t1=min(t1,(.05-ro.y)/rd.y);if(t1<=t0)discard;
- float s=(t1-t0)/24.,soma=0.,j=h(vec3(gl_FragCoord.xy,1.));
- for(int i=0;i<24;i++){vec3 p=ro+rd*(t0+s*(float(i)+j)),d=p-L;float r=.08+max(-d.y,0.)*.65;
- float dens=smoothstep(1.,.2,length(d.xz)/r)*(.5+n(p*6.+vec3(0,-t*.15,t*.1)))/(1.+2.*dot(d,d));
- float c=dot(normalize(d),-rd),g=.45,fase=(1.-g*g)/pow(1.+g*g-2.*g*c,1.5);soma+=dens*fase*s;}
- gl_FragColor=vec4(vec3(1.,.82,.55)*soma*.16,1.);}`}));
- v.position.set(x,.75,0);v.renderOrder=2;cena.add(v);
- const cup=add(new THREE.CylinderGeometry(.05,.17,.12,24,1,true),mat({color:0x1d3b2c,metalness:.6,roughness:.35,side:2}),x,1.55,0,false);
- const luz=add(new THREE.SphereGeometry(.045,16,8),new THREE.MeshBasicMaterial({color:0xfff0cc}),x,1.51,0,false);lustres.push(cup,luz);
-}
-// Partículas: poeira em suspensão e pó de giz
-const ponto=tex(32,32,g=>{const r=g.createRadialGradient(16,16,0,16,16,16);r.addColorStop(0,'#fff');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,32,32)});
-function nuvem(n,size,color,opacity){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3));const p=new THREE.Points(g,new THREE.PointsMaterial({map:ponto,size,color,opacity,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));p.frustumCulled=false;cena.add(p);return p}
-const poeira=nuvem(500,.008,0xffe2b0,.45),giz=nuvem(80,.014,0x6fa8ff,1),pp=poeira.geometry.attributes.position,gp=giz.geometry.attributes.position,vg=[];
-for(let i=0;i<500;i++){const y=Math.random()*1.3+.08,r=(1.5-y)*.55*Math.sqrt(Math.random()),a=Math.random()*7;pp.setXYZ(i,(i%2?.65:-.65)+r*Math.cos(a),y,r*Math.sin(a))}
-for(let i=0;i<80;i++){vg.push({v:new V3(),vida:0});gp.setY(i,-9)}
-function explodir(x,z){vg.forEach((p,i)=>{p.vida=.4+Math.random()*.5;p.v.set(Math.random()-.5,Math.random()*.6,Math.random()-.5).multiplyScalar(.5);gp.setXYZ(i,x,R,z)})}
-function efeitos(dt,s){tempo.value=s;
- for(let i=0;i<500;i++){let y=pp.getY(i)-dt*.012;if(y<.08)y=1.35;pp.setXYZ(i,pp.getX(i)+Math.sin(s*.4+i)*dt*.01,y,pp.getZ(i)+Math.cos(s*.3+i)*dt*.01)}
- vg.forEach((p,i)=>{if(p.vida<=0)return;p.vida-=dt;p.v.y-=dt*.8;gp.setXYZ(i,gp.getX(i)+p.v.x*dt,p.vida>0?Math.max(.003,gp.getY(i)+p.v.y*dt):-9,gp.getZ(i)+p.v.z*dt)});
- pp.needsUpdate=gp.needsUpdate=true;
- lustres.forEach(o=>o.visible=cam.position.y<1.45);
- for(const b of bolas){b.ao.visible=!b.fora;b.ao.position.set(b.x,.0012,b.z)}
-}
-for(const x of[-.65,.65]){
- const l=new THREE.SpotLight(0xffe6bd,.75,6,1.05,.5);l.position.set(x,1.5,0);l.target.position.set(x,0,0);l.castShadow=true;l.shadow.mapSize.set(1024,1024);l.shadow.bias=-.0002;cena.add(l,l.target);
-}
+function efeitos(){for(const b of bolas){b.ao.visible=!b.fora;b.ao.position.set(b.x,.0012,b.z)}}
 
 const cores=['#f4efe2','#e8b514','#1746a2','#c4231d','#54247a','#e0641a','#12703f','#7a1b22','#111111'];
 const geoBola=new THREE.SphereGeometry(R,32,24);
@@ -136,18 +101,37 @@ const fantasma=new THREE.Mesh(new THREE.RingGeometry(R*.82,R,32),new THREE.MeshB
 fantasma.rotation.x=-Math.PI/2;cena.add(linha,linha2,fantasma);
 
 let mira=0,vista=1,orb={a:.5,e:.85,d:2.9},rolando=false,vez,grupos,naMao,fim,quebra,primeira,caidas,aviso='';
-function novo(){
- const ordem=[1,9,2,10,8,3,11,4,12,5,13,6,14,15,7];let i=0;
- for(let c=0;c<5;c++)for(let l=0;l<=c;l++){const b=bolas[ordem[i++]];b.x=W/4+c*R*1.74;b.z=(l-c/2)*R*2.01}
- branca.x=-W/4;branca.z=0;
- for(const b of bolas){b.vx=b.vz=0;b.fora=false;b.m.visible=true;b.m.position.set(b.x,R,b.z);b.m.rotation.set(-1.1,0,0)}
- chave='';mira=0;n=0;rolando=naMao=fim=false;quebra=true;vez=0;grupos=null;aviso='Quebre o triângulo.';hud();
+let modo='8',pontos=[0,0],texBr=null,texPool=null;
+const coresBr=['#c4231d','#e8b514','#12703f','#6b3a17','#1746a2','#e56b9f','#111111'];
+function trocarTexturas(){
+ if(!texPool){texPool=bolas.map(b=>b.m.material.map);texBr=coresBr.map((c,i)=>tex(256,128,g=>{g.fillStyle=c;g.fillRect(0,0,256,128);for(const x of[64,192]){g.fillStyle='#f4efe2';g.beginPath();g.arc(x,64,18,0,7);g.fill();g.fillStyle='#111';g.font='bold 23px Georgia';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,x,65)}}))}
+ bolas.forEach((b,i)=>b.m.material.map=modo==='br'&&i>0&&i<8?texBr[i-1]:texPool[i]);
 }
-const nomes=['lisas (1–7)','listradas (9–15)'];
-const grupo=n=>n<8?0:1;
-const restam=g=>bolas.filter(b=>b.n&&b.n!==8&&grupo(b.n)===g&&!b.fora).length;
+function novo(){
+ trocarTexturas();pontos=[0,0];
+ for(const b of bolas)b.fora=b.n>0;
+ const por=(n,x,z)=>{const b=bolas[n];b.x=x;b.z=z;b.fora=false};
+ branca.x=-W/4;branca.z=0;
+ if(modo==='br'){
+  [[W/8,.2],[-W/4,.2],[-W/4,-.2],[-W/4,0],[0,0],[W/4,0],[W*.4,0]].forEach((p,i)=>por(i+1,p[0],p[1]));
+  branca.x=-W*.34;branca.z=.1;
+ }else{
+  const linhas=modo==='9'?[1,2,3,2,1]:[1,2,3,4,5];
+  const ordem=modo==='9'?[1,2,3,4,9,5,6,7,8]:[1,9,2,10,8,3,11,4,12,5,13,6,14,15,7];let i=0;
+  linhas.forEach((q,c)=>{for(let l=0;l<q;l++)por(ordem[i++],W/4+c*R*1.74,(l-(q-1)/2)*R*2.01)});
+ }
+ for(const b of bolas){b.vx=b.vz=0;b.m.visible=!b.fora;b.m.position.set(b.x,R,b.z);b.m.rotation.set(-1.1,0,0)}
+ chave='';mira=0;n=0;rolando=naMao=fim=false;quebra=true;vez=0;grupos=null;aviso=modo==='br'?'Acerte primeiro a bola 1.':'Faça a quebra.';hud();
+}
+const grupo=n=>modo==='par'?(n%2?0:1):(n<8?0:1);
+const restam=g=>bolas.filter(b=>b.n&&!(modo==='8'&&b.n===8)&&grupo(b.n)===g&&!b.fora).length;
+const menor=()=>(bolas.find(b=>b.n&&!b.fora)||{}).n;
 function hud(){
- const g=grupos?` · ${nomes[grupos[vez]]}, faltam ${restam(grupos[vez])}`:' · mesa aberta';
+ const nomes=modo==='par'?['ímpares','pares']:['lisas (1–7)','listradas (9–15)'];
+ let g='';
+ if(modo==='br')g=` · pontos ${pontos[0]} x ${pontos[1]} · bola da vez: ${menor()||'-'}`;
+ else if(modo==='9')g=` · bola da vez: ${menor()||'-'}`;
+ else g=grupos?` · ${nomes[grupos[vez]]}, faltam ${restam(grupos[vez])}`:' · mesa aberta';
  $('hud').innerHTML=`<b>${fim?'Fim de jogo':'Jogador '+(vez+1)+g}</b><br>${aviso}${status()}`;
  $('tacar').disabled=rolando||fim||!minhaVez();
 }
@@ -155,7 +139,6 @@ function lancar(v){
  somTacada(v);
  acum=0;
  branca.vx=Math.cos(mira)*v;branca.vz=Math.sin(mira)*v;
- explodir(branca.x-Math.cos(mira)*R,branca.z-Math.sin(mira)*R);
  rolando=true;naMao=false;primeira=null;caidas=[];aviso='Bolas rolando…';hud();
 }
 function tacar(){
@@ -173,12 +156,12 @@ function status(){
  return'<br><small>'+t+'</small>';
 }
 const arred=v=>Math.round(v*1e4)/1e4;
-const foto=()=>({n,b:bolas.map(b=>[arred(b.x),arred(b.z),b.fora?1:0]),vez,g:grupos,mao:naMao,fim,q:quebra,av:aviso});
+const foto=()=>({n,b:bolas.map(b=>[arred(b.x),arred(b.z),b.fora?1:0]),vez,g:grupos,mao:naMao,fim,q:quebra,av:aviso,pt:pontos});
 function aplicar(s){
  if(!s||!Array.isArray(s.b)||s.b.length!==16)return;
  s.b.forEach((p,i)=>{const b=bolas[i];b.x=+p[0]||0;b.z=+p[1]||0;b.fora=!!p[2];b.vx=b.vz=0;b.m.visible=!b.fora;b.m.position.set(b.x,R,b.z)});
  n=+s.n||0;vez=s.vez?1:0;grupos=Array.isArray(s.g)?[s.g[0]?1:0,s.g[1]?1:0]:null;
- naMao=!!s.mao;fim=!!s.fim;quebra=!!s.q;aviso=String(s.av).replace(/[<>&]/g,'').slice(0,100);rolando=false;hud();
+ naMao=!!s.mao;fim=!!s.fim;quebra=!!s.q;pontos=Array.isArray(s.pt)?[+s.pt[0]||0,+s.pt[1]||0]:[0,0];aviso=String(s.av).replace(/[<>&]/g,'').slice(0,100);rolando=false;hud();
 }
 function publicar(){if(!mesa)return;n++;mesa.presence({st:foto()})}
 function sync(){
@@ -194,13 +177,14 @@ function sync(){
  });
  hud();
 }
+$('jogo').onchange=e=>{if(rolando){e.target.value=modo;return}modo=e.target.value;if(online&&sala)$('mesa').onchange({target:$('mesa')});else novo()};
 $('mesa').onchange=async e=>{
  const num=e.target.value;e.target.disabled=true;
  try{
   if(mesa)await mesa.leave();
   mesa=null;lugar=9;gente=0;enviado='';online=!!num;novo();
   if(num){
-   const m=await sala.join('sinuca-'+num);mesa=m;m.onPeers(sync);hud();
+   const m=await sala.join('sinuca-'+modo+'-'+num);mesa=m;m.onPeers(sync);hud();
    setTimeout(()=>{if(mesa!==m)return;const t=Math.max(Date.now(),...m.peers().map(p=>(+p.presence.t||0)+1));m.presence({t});setTimeout(sync,200)},1500);
   }
  }catch(err){mesa=null;online=false;e.target.value='';novo();aviso='Não foi possível entrar na mesa. Tente de novo.';hud()}
@@ -211,30 +195,49 @@ setInterval(()=>{
  const k=mira.toFixed(4)+$('forca').value;
  if(k!==enviado){enviado=k;mesa.presence({mira,f:+$('forca').value})}
 },120);
-function livre(x,z){return bolas.every(b=>b===branca||b.fora||Math.hypot(b.x-x,b.z-z)>2*R)}
+function livre(a,x,z){return bolas.every(b=>b===a||b.fora||Math.hypot(b.x-x,b.z-z)>2*R)}
+function repor(b,x,z){b.fora=false;b.m.visible=true;b.x=x;b.z=z;while(!livre(b,b.x,b.z)){b.x+=.01;if(b.x>hw-R){b.x=-hw+R;b.z+=.06}}b.vx=b.vz=0;b.m.position.set(b.x,R,b.z)}
 function avaliar(){
  rolando=false;
- const eu=vez,meu=grupos?grupos[eu]:null;
- const naOito=meu!==null&&restam(meu)+caidas.filter(n=>n&&n!==8&&grupo(n)===meu).length===0;
- let falta=caidas.includes(0)?'A branca caiu.':primeira===null?'Nenhuma bola foi tocada.':
-  meu!==null&&(naOito?primeira!==8:primeira===8||grupo(primeira)!==meu)?'Bola errada tocada primeiro.':'';
- if(caidas.includes(8)){
-  if(quebra){const b=bolas[8];b.fora=false;b.m.visible=true;b.x=W/4;b.z=0;while(!livre(b.x,b.z)&&b.x<hw-R)b.x+=.01;b.m.position.set(b.x,R,b.z)}
-  else{fim=true;aviso=`Jogador ${(naOito&&!falta?eu:1-eu)+1} venceu!`}
+ const eu=vez,alvos=caidas.filter(n=>n);
+ const antes=bolas.filter(b=>b.n&&(!b.fora||caidas.includes(b.n))).map(b=>b.n),baixa=antes[0];
+ let falta=caidas.includes(0)?'A branca caiu.':primeira===null?'Nenhuma bola foi tocada.':'';
+ let segue=false;
+ if(modo==='9'||modo==='br'){
+  if(!falta&&primeira!==baixa)falta=`Toque primeiro a bola ${baixa}.`;
+  segue=!falta&&alvos.length>0;
+  if(modo==='9'){
+   if(alvos.includes(9)){if(falta)repor(bolas[9],W/4,0);else{fim=true;aviso=`Jogador ${eu+1} venceu!`}}
+  }else{
+   if(falta){pontos[1-eu]+=7;alvos.forEach(n=>repor(bolas[n],W/4,0))}
+   else pontos[eu]+=alvos.reduce((a,b)=>a+b,0);
+   if(!menor()){fim=true;aviso=pontos[0]===pontos[1]?'Empate!':`Jogador ${pontos[0]>pontos[1]?1:2} venceu!`}
+  }
+ }else{
+  const oito=modo==='8',meu=grupos?grupos[eu]:null;
+  const naOito=oito&&meu!==null&&antes.filter(n=>n!==8&&grupo(n)===meu).length===0;
+  if(!falta&&meu!==null&&(naOito?primeira!==8:(oito&&primeira===8)||grupo(primeira)!==meu))falta='Bola errada tocada primeiro.';
+  const boas=alvos.filter(n=>!(oito&&n===8));
+  if(oito&&caidas.includes(8)){
+   if(quebra)repor(bolas[8],W/4,0);
+   else{fim=true;aviso=`Jogador ${(naOito&&!falta?eu:1-eu)+1} venceu!`}
+  }
+  if(!fim){
+   if(!grupos&&!falta&&!quebra&&boas.length){const g=grupo(boas[0]);grupos=eu?[1-g,g]:[g,1-g]}
+   segue=!falta&&boas.some(n=>!grupos||grupo(n)===grupos[eu]);
+   if(!oito&&grupos)for(const j of[0,1])if(!fim&&!restam(grupos[j])){fim=true;aviso=`Jogador ${j+1} venceu!`}
+  }
  }
  if(!fim){
-  const boas=caidas.filter(n=>n&&n!==8);
-  if(!grupos&&!falta&&!quebra&&boas.length){const g=grupo(boas[0]);grupos=eu?[1-g,g]:[g,1-g]}
-  const segue=!falta&&boas.some(n=>!grupos||grupo(n)===grupos[eu]);
   if(!segue)vez=1-eu;
-  if(falta){naMao=true;aviso=falta+' Toque na mesa para posicionar a branca.'}
-  else aviso=segue?'Boa! Jogue de novo.':'Passou a vez.';
-  if(branca.fora){branca.fora=false;branca.m.visible=true;branca.x=-W/4;branca.z=0;while(!livre(branca.x,branca.z))branca.z+=.01;branca.m.position.set(branca.x,R,branca.z)}
+  naMao=!!falta&&(modo!=='br'||caidas.includes(0));
+  aviso=falta?falta+(naMao?' Toque na mesa para posicionar a branca.':' +7 pontos ao adversário.'):segue?'Boa! Jogue de novo.':'Passou a vez.';
+  if(branca.fora)repor(branca,-W/4,0);
  }
  quebra=false;hud();
  if(mesa){if(atirei){atirei=false;publicar()}sync()}
 }
-function cair(b){somCacapa();explodir(b.x,b.z);b.fora=true;b.m.visible=false;b.vx=b.vz=0;caidas.push(b.n)}
+function cair(b){somCacapa();b.fora=true;b.m.visible=false;b.vx=b.vz=0;caidas.push(b.n)}
 const eixo=new V3();
 // ---- Sons sintetizados (Web Audio, sem arquivos) ----
 let ac=null,comSom=true,ultimoClique=0;
@@ -323,7 +326,7 @@ el.onpointerup=e=>{
  ant=null;if(andou>6||rolando||fim||!minhaVez())return;
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);
  const p=ray.ray.intersectPlane(plano,new V3());if(!p||Math.abs(p.x)>hw-R||Math.abs(p.z)>hh-R)return;
- if(naMao){if(livre(p.x,p.z)){branca.x=p.x;branca.z=p.z;branca.m.position.set(p.x,R,p.z);naMao=false;aviso='Branca posicionada.';hud();publicar()}}
+ if(naMao){if(livre(branca,p.x,p.z)){branca.x=p.x;branca.z=p.z;branca.m.position.set(p.x,R,p.z);naMao=false;aviso='Branca posicionada.';hud();publicar()}}
  else mira=Math.atan2(p.z-branca.z,p.x-branca.x);
 };
 el.addEventListener('wheel',e=>{orb.d=Math.min(5,Math.max(1.2,orb.d+e.deltaY*.002))},{passive:true});
@@ -350,7 +353,7 @@ function quadro(agora){
   qp.set(-Math.cos(orb.a)*Math.cos(orb.e)*d,Math.sin(orb.e)*d,Math.sin(orb.a)*Math.cos(orb.e)*d);qo.set(0,-.05,0);
  }
  const k=1-Math.exp(-8*dt);pos.lerp(qp,k);olhar.lerp(qo,k);cam.position.copy(pos);cam.lookAt(olhar);
- efeitos(dt,agora/1000);
+ efeitos();
  rend.render(cena,cam);requestAnimationFrame(quadro);
 }
 novo();requestAnimationFrame(quadro);
