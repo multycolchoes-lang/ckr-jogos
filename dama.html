@@ -1,0 +1,51 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Dama</title><link rel="stylesheet" href="casino.css">
+<body><a href="index.html">← CKR Jogos</a><h1>CKR Dama</h1>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="ckr-novo.js"></script>
+<div class="barra"><span id="p0"></span><span id="p1"></span><button id="novo">Nova partida</button></div><div class="barra"><button id="find">Procurar adversário</button><button id="create">Criar sala</button><input id="roomcode" placeholder="Código da sala"><button id="join">Entrar na sala</button></div><div id="roommsg" style="user-select:all"></div><div id="info"></div>
+<div id="tab" style="display:grid;grid-template-columns:repeat(8,1fr);width:min(94vw,520px);margin:auto;border:14px solid #5a2f14;border-radius:8px;box-shadow:0 12px 30px #000"></div>
+<script>
+let S,sel=null,lugar=0,gente=1,placar=[0,0];
+const cor=p=>p?(p.toLowerCase()==='w'?0:1):-1,dentro=(r,c)=>r>=0&&r<8&&c>=0&&c<8,D=[[1,1],[1,-1],[-1,1],[-1,-1]];
+function inicio(){S={b:Array.from({length:64},(_,i)=>{const r=i>>3;return(r+i%8)%2?r<3?'b':r>4?'w':'':''}),v:0,t:[300,300],fim:'',n:0,seq:0};sel=null}
+// damas brasileiras: captura obrigatória, lei da maioria, dama voadora
+function capturas(b,i,p,feitas){const dama=p!==p.toLowerCase(),out=[];
+ for(const[dr,dc]of D){let r=(i>>3)+dr,c=i%8+dc;while(dama&&dentro(r,c)&&!b[r*8+c]){r+=dr;c+=dc}
+  const a=r*8+c;if(!dentro(r,c)||!b[a]||cor(b[a])===cor(p)||feitas.includes(a))continue;
+  r+=dr;c+=dc;while(dentro(r,c)&&!b[r*8+c]){const j=r*8+c,mais=capturas(b,j,p,[...feitas,a]);
+   if(mais.length)out.push(...mais);else out.push({para:j,caps:[...feitas,a]});if(!dama)break;r+=dr;c+=dc}}
+ return out}
+function jogadas(){let l=[];S.b.forEach((p,i)=>{if(cor(p)!==S.v)return;const b=[...S.b];b[i]='';capturas(b,i,p,[]).forEach(m=>l.push({de:i,...m}))});
+ if(l.length){const m=Math.max(...l.map(x=>x.caps.length));return l.filter(x=>x.caps.length===m)}
+ S.b.forEach((p,i)=>{if(cor(p)!==S.v)return;const dama=p!==p.toLowerCase();for(const[dr,dc]of D){if(!dama&&dr!==(S.v?1:-1))continue;let r=(i>>3)+dr,c=i%8+dc;while(dentro(r,c)&&!S.b[r*8+c]){l.push({de:i,para:r*8+c,caps:[]});if(!dama)break;r+=dr;c+=dc}}});
+ return l}
+let sala=null,canal=null;
+function receber(d){if(d&&d.S&&d.S.seq>S.seq){S=d.S;placar=d.placar;sel=null;bip(300);desenhar()}}
+CKR.roomControls({gameType:'dama',onRoom(r){
+ if(canal)CKR.client.removeChannel(canal);
+ sala=r;lugar=r.host_id===CKR.user.id?0:1;gente=r.guest_id?2:1;placar=[0,0];inicio();receber(r.state);
+ canal=CKR.channel(r,receber,null,row=>{gente=row.guest_id?2:1;receber(row.state);desenhar()});desenhar()}});
+// conferência periódica: cobre mensagens perdidas e a chegada do adversário
+setInterval(async()=>{if(!sala)return;const id=sala.id;const{data}=await CKR.client.from('ckr_game_rooms').select('guest_id,state').eq('id',id).maybeSingle();if(!data||!sala||sala.id!==id)return;const g=data.guest_id?2:1;receber(data.state);if(g!==gente){gente=g;desenhar()}},3000);
+function enviar(){if(!sala)return;S.seq++;const d={S,placar};CKR.broadcast(canal,'state',d);CKR.saveState(sala,d).catch(e=>$('roommsg').textContent='Erro ao salvar: '+e.message)}
+const posso=()=>!S.fim&&(!sala||(gente>1&&lugar===S.v));
+function encerrar(v){S.fim=(v?'Pretas':'Brancas')+' venceram!';placar[v]++;fanfarra()}
+function clicar(i){if(!posso())return;
+ if(cor(S.b[i])===S.v){sel=i;return desenhar()}
+ const m=jogadas().find(x=>x.de===sel&&x.para===i);if(!m)return;
+ let p=S.b[sel];S.b[sel]='';m.caps.forEach(a=>S.b[a]='');
+ if((i>>3)===(S.v?7:0))p=p.toUpperCase();S.b[i]=p;sel=null;S.v=1-S.v;bip(m.caps.length?180:420);
+ if(!jogadas().length)encerrar(1-S.v);
+ else if(!m.caps.length&&p!==p.toLowerCase()){if(++S.n>=40)S.fim='Empate (40 lances de dama)'}else S.n=0;
+ desenhar();enviar()}
+function desenhar(){const l=posso()?jogadas():[];$('tab').innerHTML='';
+ for(let k=0;k<64;k++){const i=sala&&lugar===1?63-k:k,p=S.b[i],q=document.createElement('div');
+  q.style.cssText=`aspect-ratio:1;display:grid;place-items:center;background:${((i>>3)+i%8)%2?'#7a4a25':'#ecd3a5'}`;
+  if(l.some(m=>m.de===sel&&m.para===i))q.style.boxShadow='inset 0 0 0 5px #3fd46b';
+  if(p){const c=cor(p);q.innerHTML=`<div style="width:78%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:24px;color:#d4a640;background:radial-gradient(circle at 35% 30%,${c?'#555,#080808':'#fff,#c9bfa8'});box-shadow:0 4px 5px #0009${i===sel?',0 0 0 4px #3fd46b':''}">${p===p.toUpperCase()?'♛':''}</div>`}
+  q.onclick=()=>clicar(i);$('tab').append(q)}
+ $('info').textContent=S.fim||(sala&&gente<2?'Aguardando adversário…':'Vez das '+(S.v?'pretas':'brancas')+(sala?lugar>1?' (assistindo)':` · você joga com as ${lugar?'pretas':'brancas'}`:' (modo local)'));relogio()}
+function relogio(){[0,1].forEach(c=>{const t=Math.ceil(S.t[c]);$('p'+c).textContent=`${c?'⚫':'⚪'} ${placar[c]} vitórias · ${12-S.b.filter(p=>cor(p)===1-c).length} capturas · ⏱ ${t/60|0}:${String(t%60).padStart(2,'0')}`})}
+let ant=Date.now();setInterval(()=>{const a=Date.now(),dt=(a-ant)/1000;ant=a;if(S.fim||(sala&&gente<2))return;S.t[S.v]=Math.max(0,S.t[S.v]-dt);relogio();if(!S.t[S.v]&&(!sala||lugar===S.v)){encerrar(1-S.v);desenhar();enviar()}},250);
+$('novo').onclick=()=>{if(sala&&lugar>1)return;const k=S.seq;inicio();S.seq=k;desenhar();enviar()};
+inicio();desenhar();
+</script>
