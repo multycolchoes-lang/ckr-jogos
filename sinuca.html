@@ -16,13 +16,16 @@ button:disabled{opacity:.4}
 input{accent-color:var(--latao);width:130px;vertical-align:middle}
 </style></head><body>
 <div class="p" id="hud" aria-live="polite">Carregando a mesa…</div>
+<div class="p" id="rel" style="top:calc(88px + env(safe-area-inset-top,0px));right:8px;font-size:20px" role="timer"></div>
 <div class="p" id="ctl">
 <button id="v1" class="on">1ª pessoa</button><button id="v3">3ª pessoa</button>
 <button id="esq" aria-label="Ajuste fino à esquerda">◀</button><button id="dir" aria-label="Ajuste fino à direita">▶</button>
 <label>Força <input id="forca" type="range" min="5" max="100" value="60"></label>
-<button id="tacar">Tacar</button><button id="novo">Novo jogo</button>
+<button id="tacar">Tacar</button><button id="novo">Novo jogo</button><button id="mudo">Som: ligado</button>
+<select id="mesa" aria-label="Modo de jogo" disabled style="font:inherit;padding:7px;background:#1e140e;color:#f1e8d8;border:1px solid #c9a45c"><option value="">Local (mesmo aparelho)</option><option value="1">Online: mesa 1</option><option value="2">Online: mesa 2</option><option value="3">Online: mesa 3</option><option value="4">Online: mesa 4</option></select>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const W=2.54,H=1.27,hw=W/2,hh=H/2,R=.0286,V3=THREE.Vector3;
@@ -138,23 +141,76 @@ function novo(){
  for(let c=0;c<5;c++)for(let l=0;l<=c;l++){const b=bolas[ordem[i++]];b.x=W/4+c*R*1.74;b.z=(l-c/2)*R*2.01}
  branca.x=-W/4;branca.z=0;
  for(const b of bolas){b.vx=b.vz=0;b.fora=false;b.m.visible=true;b.m.position.set(b.x,R,b.z);b.m.rotation.set(-1.1,0,0)}
- mira=0;rolando=naMao=fim=false;quebra=true;vez=0;grupos=null;aviso='Quebre o triângulo.';hud();
+ chave='';mira=0;n=0;rolando=naMao=fim=false;quebra=true;vez=0;grupos=null;aviso='Quebre o triângulo.';hud();
 }
 const nomes=['lisas (1–7)','listradas (9–15)'];
 const grupo=n=>n<8?0:1;
 const restam=g=>bolas.filter(b=>b.n&&b.n!==8&&grupo(b.n)===g&&!b.fora).length;
 function hud(){
  const g=grupos?` · ${nomes[grupos[vez]]}, faltam ${restam(grupos[vez])}`:' · mesa aberta';
- $('hud').innerHTML=`<b>${fim?'Fim de jogo':'Jogador '+(vez+1)+g}</b><br>${aviso}`;
- $('tacar').disabled=rolando||fim;
+ $('hud').innerHTML=`<b>${fim?'Fim de jogo':'Jogador '+(vez+1)+g}</b><br>${aviso}${status()}`;
+ $('tacar').disabled=rolando||fim||!minhaVez();
 }
-function tacar(){
- if(rolando||fim)return;
- const v=.3+$('forca').value/100*6;
+function lancar(v){
+ somTacada(v);
+ acum=0;
  branca.vx=Math.cos(mira)*v;branca.vz=Math.sin(mira)*v;
  explodir(branca.x-Math.cos(mira)*R,branca.z-Math.sin(mira)*R);
  rolando=true;naMao=false;primeira=null;caidas=[];aviso='Bolas rolando…';hud();
 }
+function tacar(){
+ if(rolando||fim||!minhaVez())return;
+ const v=.3+$('forca').value/100*6;
+ if(mesa){const st=foto();aplicar(st);atirei=true;ultimo=Math.random().toString(36).slice(2);mesa.presence({tiro:{id:ultimo,a:mira,v,st}})}
+ lancar(v);
+}
+// ---- Multijogador: cada um publica sua "presença" na sala da mesa ----
+let online=false,mesa=null,sala=null,lugar=9,gente=0,n=0,ultimo='',atirei=false,acum=0,enviado='';
+const minhaVez=()=>!online||(!!mesa&&gente>1&&lugar<2&&lugar===vez);
+function status(){
+ if(!online)return'';
+ const t=!mesa?'Conectando…':lugar>8?'Entrando na mesa…':lugar>1?'Mesa cheia: você está assistindo.':gente<2?'Aguardando adversário nesta mesa…':`Você é o Jogador ${lugar+1}.${fim?'':lugar===vez?' Sua vez!':' Vez do adversário.'}`;
+ return'<br><small>'+t+'</small>';
+}
+const arred=v=>Math.round(v*1e4)/1e4;
+const foto=()=>({n,b:bolas.map(b=>[arred(b.x),arred(b.z),b.fora?1:0]),vez,g:grupos,mao:naMao,fim,q:quebra,av:aviso});
+function aplicar(s){
+ if(!s||!Array.isArray(s.b)||s.b.length!==16)return;
+ s.b.forEach((p,i)=>{const b=bolas[i];b.x=+p[0]||0;b.z=+p[1]||0;b.fora=!!p[2];b.vx=b.vz=0;b.m.visible=!b.fora;b.m.position.set(b.x,R,b.z)});
+ n=+s.n||0;vez=s.vez?1:0;grupos=Array.isArray(s.g)?[s.g[0]?1:0,s.g[1]?1:0]:null;
+ naMao=!!s.mao;fim=!!s.fim;quebra=!!s.q;aviso=String(s.av).replace(/[<>&]/g,'').slice(0,100);rolando=false;hud();
+}
+function publicar(){if(!mesa)return;n++;mesa.presence({st:foto()})}
+function sync(){
+ if(!mesa)return;
+ const l=mesa.peers().filter(p=>p.kind==='viewer'&&typeof p.presence.t==='number').sort((a,b)=>a.presence.t-b.presence.t||(a.peer<b.peer?-1:1));
+ const i=l.findIndex(p=>p.sameTab);lugar=i<0?9:i;gente=l.length;
+ l.slice(0,2).forEach((p,k)=>{
+  if(p.sameTab||rolando)return;
+  const{st,tiro,mira:a,f}=p.presence;
+  if(st&&st.n>n){aplicar(st);if(tiro)ultimo=tiro.id}
+  else if(tiro&&tiro.id!==ultimo&&tiro.st&&tiro.st.n>=n&&tiro.v>0&&tiro.v<7){ultimo=tiro.id;aplicar(tiro.st);atirei=false;mira=+tiro.a||0;lancar(tiro.v)}
+  else if(k===vez&&typeof a==='number'){mira=a;$('forca').value=+f||60}
+ });
+ hud();
+}
+$('mesa').onchange=async e=>{
+ const num=e.target.value;e.target.disabled=true;
+ try{
+  if(mesa)await mesa.leave();
+  mesa=null;lugar=9;gente=0;enviado='';online=!!num;novo();
+  if(num){
+   const m=await sala.join('sinuca-'+num);mesa=m;m.onPeers(sync);hud();
+   setTimeout(()=>{if(mesa!==m)return;const t=Math.max(Date.now(),...m.peers().map(p=>(+p.presence.t||0)+1));m.presence({t});setTimeout(sync,200)},1500);
+  }
+ }catch(err){mesa=null;online=false;e.target.value='';novo();aviso='Não foi possível entrar na mesa. Tente de novo.';hud()}
+ e.target.disabled=false;
+};
+setInterval(()=>{
+ if(!mesa||rolando||!minhaVez())return;
+ const k=mira.toFixed(4)+$('forca').value;
+ if(k!==enviado){enviado=k;mesa.presence({mira,f:+$('forca').value})}
+},120);
 function livre(x,z){return bolas.every(b=>b===branca||b.fora||Math.hypot(b.x-x,b.z-z)>2*R)}
 function avaliar(){
  rolando=false;
@@ -176,9 +232,39 @@ function avaliar(){
   if(branca.fora){branca.fora=false;branca.m.visible=true;branca.x=-W/4;branca.z=0;while(!livre(branca.x,branca.z))branca.z+=.01;branca.m.position.set(branca.x,R,branca.z)}
  }
  quebra=false;hud();
+ if(mesa){if(atirei){atirei=false;publicar()}sync()}
 }
-function cair(b){explodir(b.x,b.z);b.fora=true;b.m.visible=false;b.vx=b.vz=0;caidas.push(b.n)}
+function cair(b){somCacapa();explodir(b.x,b.z);b.fora=true;b.m.visible=false;b.vx=b.vz=0;caidas.push(b.n)}
 const eixo=new V3();
+// ---- Sons sintetizados (Web Audio, sem arquivos) ----
+let ac=null,comSom=true,ultimoClique=0;
+function ligarAudio(){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;if(!ac)ac=new A();if(ac.state==='suspended')ac.resume()}
+addEventListener('pointerdown',ligarAudio);addEventListener('keydown',ligarAudio);
+function som(freq,dur,vol,quando=0,ruidoso=false){
+ if(!ac||!comSom)return;const t=ac.currentTime+quando,g=ac.createGain();g.gain.setValueAtTime(Math.max(.001,vol),t);g.gain.exponentialRampToValueAtTime(.001,t+dur);g.connect(ac.destination);
+ if(ruidoso){const b=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=freq;const o=ac.createBufferSource();o.buffer=b;o.connect(f);f.connect(g);o.start(t)}
+ else{const o=ac.createOscillator();o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq*.6,t+dur);o.connect(g);o.start(t);o.stop(t+dur)}
+}
+const somTacada=v=>{const k=Math.min(1,v/6);som(1800,.05,.3+.6*k,0,true);som(220,.09,.2+.4*k)};
+function somBolas(v){if(!ac||v<.03||ac.currentTime-ultimoClique<.025)return;ultimoClique=ac.currentTime;const k=Math.min(1,v/3);som(2600,.04,.08+.5*k);som(4200,.02,.3*k,0,true)}
+const somTabela=v=>{if(v>.08)som(130,.1,Math.min(.5,v/5))};
+function somCacapa(){som(110,.25,.6);som(500,.08,.3,.05,true);for(let i=0;i<4;i++)som(900-i*130,.05,.18/(i+1),.14+i*.09,true)}
+$('mudo').onclick=()=>{comSom=!comSom;$('mudo').textContent='Som: '+(comSom?'ligado':'desligado')};
+// ---- Tempo por jogada ----
+const TEMPO=30; // segundos
+let chave='',prazo=0;
+setInterval(()=>{
+ const parado=fim||rolando||(online&&(!mesa||gente<2));
+ const k=[vez,rolando,quebra,fim,gente>1,online].join();
+ if(k!==chave){chave=k;prazo=Date.now()+TEMPO*1000}
+ const falta=Math.max(0,Math.ceil((prazo-Date.now())/1000));
+ $('rel').style.display=parado?'none':'block';
+ $('rel').textContent=`Jogador ${vez+1}: ${falta}s`;
+ $('rel').style.color=falta<=5?'#ff8a70':'';
+ if(parado||falta>0||!minhaVez())return;
+ vez=1-vez;naMao=false;chave='';aviso='Tempo esgotado! Passou a vez.';som(300,.4,.4);hud();
+ if(online)publicar();
+},200);
 function fisica(dt){
  for(const b of bolas){
   if(b.fora)continue;
@@ -189,8 +275,8 @@ function fisica(dt){
   const ax=Math.abs(b.x),az=Math.abs(b.z);
   if(cacapas.some(c=>Math.hypot(b.x-c[0],b.z-c[1])<.064)||ax>hw+.01||az>hh+.01){cair(b);continue}
   const canto=hw-ax<.075&&hh-az<.075,meio=ax<.055;
-  if(!canto&&ax>hw-R&&b.x*b.vx>0){b.vx*=-.78;b.x=Math.sign(b.x)*(hw-R)}
-  if(!canto&&!meio&&az>hh-R&&b.z*b.vz>0){b.vz*=-.78;b.z=Math.sign(b.z)*(hh-R)}
+  if(!canto&&ax>hw-R&&b.x*b.vx>0){somTabela(Math.abs(b.vx));b.vx*=-.78;b.x=Math.sign(b.x)*(hw-R)}
+  if(!canto&&!meio&&az>hh-R&&b.z*b.vz>0){somTabela(Math.abs(b.vz));b.vz*=-.78;b.z=Math.sign(b.z)*(hh-R)}
   b.m.position.set(b.x,R,b.z);
  }
  for(let i=0;i<16;i++)for(let j=i+1;j<16;j++){
@@ -198,7 +284,7 @@ function fisica(dt){
   const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>=2*R||!d)continue;
   const nx=dx/d,nz=dz/d,s=(2*R-d)/2;a.x-=nx*s;a.z-=nz*s;b.x+=nx*s;b.z+=nz*s;
   const rel=(a.vx-b.vx)*nx+(a.vz-b.vz)*nz;if(rel<=0)continue;
-  const p=rel*.975;a.vx-=p*nx;a.vz-=p*nz;b.vx+=p*nx;b.vz+=p*nz;
+  somBolas(rel);const p=rel*.975;a.vx-=p*nx;a.vz-=p*nz;b.vx+=p*nx;b.vz+=p*nz;
   if(!i&&primeira===null)primeira=b.n;
  }
 }
@@ -214,7 +300,8 @@ function guia(){
 }
 function setVista(v){vista=v;$('v1').className=v===1?'on':'';$('v3').className=v===3?'on':''}
 $('v1').onclick=()=>setVista(1);$('v3').onclick=()=>setVista(3);
-$('tacar').onclick=tacar;$('novo').onclick=novo;
+$('tacar').onclick=tacar;
+$('novo').onclick=()=>{if(!online)return novo();if(!mesa||lugar>1||rolando)return;const k=n;novo();n=k;publicar()};
 $('esq').onclick=()=>mira-=.004;$('dir').onclick=()=>mira+=.004;
 addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft')mira-=e.shiftKey?.002:.02;
@@ -229,14 +316,14 @@ let ant=null,andou=0;
 el.onpointerdown=e=>{ant=[e.clientX,e.clientY];andou=0;el.setPointerCapture(e.pointerId)};
 el.onpointermove=e=>{
  if(!ant)return;const dx=e.clientX-ant[0],dy=e.clientY-ant[1];ant=[e.clientX,e.clientY];andou+=Math.abs(dx)+Math.abs(dy);
- if(vista===1)mira+=dx*.004;else{orb.a+=dx*.006;orb.e=Math.min(1.5,Math.max(.2,orb.e+dy*.005))}
+ if(vista===1){if(minhaVez())mira+=dx*.004}else{orb.a+=dx*.006;orb.e=Math.min(1.5,Math.max(.2,orb.e+dy*.005))}
 };
 el.onpointercancel=()=>ant=null;
 el.onpointerup=e=>{
- ant=null;if(andou>6||rolando||fim)return;
+ ant=null;if(andou>6||rolando||fim||!minhaVez())return;
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);
  const p=ray.ray.intersectPlane(plano,new V3());if(!p||Math.abs(p.x)>hw-R||Math.abs(p.z)>hh-R)return;
- if(naMao){if(livre(p.x,p.z)){branca.x=p.x;branca.z=p.z;branca.m.position.set(p.x,R,p.z);naMao=false;aviso='Branca posicionada. Mire e toque.';hud()}}
+ if(naMao){if(livre(p.x,p.z)){branca.x=p.x;branca.z=p.z;branca.m.position.set(p.x,R,p.z);naMao=false;aviso='Branca posicionada.';hud();publicar()}}
  else mira=Math.atan2(p.z-branca.z,p.x-branca.x);
 };
 el.addEventListener('wheel',e=>{orb.d=Math.min(5,Math.max(1.2,orb.d+e.deltaY*.002))},{passive:true});
@@ -246,8 +333,9 @@ let antes=performance.now();
 function quadro(agora){
  const dt=Math.min(.033,(agora-antes)/1000);antes=agora;
  if(rolando){
-  for(let i=0;i<20;i++)fisica(dt/20);
-  if(bolas.every(b=>Math.hypot(b.vx,b.vz)<.001)){bolas.forEach(b=>b.vx=b.vz=0);avaliar()}
+  // passo fixo: a mesma tacada dá o mesmo movimento em todos os aparelhos
+  acum+=dt;
+  while(rolando&&acum>=1/1200){acum-=1/1200;fisica(1/1200);if(bolas.every(b=>Math.hypot(b.vx,b.vz)<.001)){bolas.forEach(b=>b.vx=b.vz=0);avaliar()}}
  }
  const dx=Math.cos(mira),dz=Math.sin(mira),mirando=!rolando&&!fim;
  taco.visible=linha.visible=fantasma.visible=mirando;
@@ -266,4 +354,25 @@ function quadro(agora){
  rend.render(cena,cam);requestAnimationFrame(quadro);
 }
 novo();requestAnimationFrame(quadro);
+// ---- Supabase Realtime: preencha com os dados do SEU projeto ----
+const SUPABASE_URL='';  // https://xxxx.supabase.co
+const SUPABASE_KEY='';  // chave publishable/anon (NUNCA a service_role/secret)
+if(SUPABASE_URL&&SUPABASE_KEY&&window.supabase){
+ const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{realtime:{params:{eventsPerSecond:20}}});
+ sala={async join(nome){
+  const eu=Math.random().toString(36).slice(2),meu={},dados={};let avisar=()=>{};
+  const ch=sb.channel(nome,{config:{presence:{key:eu},broadcast:{self:false}}});
+  const enviar=()=>ch.send({type:'broadcast',event:'s',payload:{id:eu,d:meu}});
+  ch.on('presence',{event:'sync'},()=>{enviar();avisar()})
+    .on('broadcast',{event:'s'},({payload:p})=>{dados[p.id]=p.d;avisar()});
+  await new Promise((ok,erro)=>ch.subscribe(st=>{if(st==='SUBSCRIBED')ok();else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'){sb.removeChannel(ch);erro(new Error(st))}}));
+  return{
+   presence(p){Object.assign(meu,p);if('t' in p)ch.track({t:p.t});else enviar()},
+   peers:()=>Object.entries(ch.presenceState()).map(([k,v])=>({peer:k,sameTab:k===eu,kind:'viewer',presence:k===eu?meu:{...dados[k],t:v[0]&&v[0].t}})),
+   onPeers(f){avisar=f},
+   leave:()=>sb.removeChannel(ch)
+  };
+ }};
+ $('mesa').disabled=false;
+}else $('mesa').options[0].text='Local (configure o Supabase)';
 </script></body></html>
