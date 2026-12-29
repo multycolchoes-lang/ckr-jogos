@@ -22,11 +22,14 @@ h1{font-size:clamp(40px,12vw,80px);font-style:italic;line-height:.95}
 </style></head><body>
 <div class="hud"><span id="pos">P6</span><span id="spd">0 km/h</span></div>
 <div id="bar"><div id="nb"></div></div>
+<div id="al" style="position:fixed;left:0;right:0;top:45%;text-align:center;font:italic 800 28px system-ui;text-shadow:0 2px 8px #000;pointer-events:none"></div>
+<button id="cm" style="position:fixed;right:12px;top:calc(70px + env(safe-area-inset-top,0px))">Câmera: 3ª pessoa</button>
+<button class="ctl" id="D" style="right:100px">Drift</button>
 <button id="tg">Efeitos</button><div id="fx"></div>
 <button class="ctl" id="L" style="left:14px" aria-label="Esquerda">◀</button>
 <button class="ctl" id="R" style="left:100px" aria-label="Direita">▶</button>
 <button class="ctl" id="N" style="right:14px">Turbo</button>
-<div id="menu"><h1>Rali da<br>Geada</h1><p id="msg">Ultrapasse os 5 rivais em 2,5 km.<br>Setas ou A/D para virar, espaço para turbo.</p><button id="go">Largar</button></div>
+<div id="menu"><h1>Rali da<br>Geada</h1><p id="msg">Ultrapasse os 5 rivais em 2,5 km.<br>A/D vira, espaço é turbo, S é drift, C troca a câmera.<br>Cuidado com os animais; dá para saltar sobre eles.</p><button id="go">Largar</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
@@ -68,8 +71,8 @@ const map=tex((i,j)=>{const v=(road?170:215)+h(i,j)*(road?65:40);return[v-8,v,v+
 const nm=tex((i,j)=>{const n=V((h(i-1,j)-h(i+1,j))*5,(h(i,j+1)-h(i,j-1))*5,1).normalize();return[n.x*127+128,n.y*127+128,n.z*127+128]},rx);
 const rm=tex((i,j)=>{const v=rut(i,j)>.1?70:190+h(i,j)*60;return[v,v,v]},rx);
 const mat=new T.MeshStandardMaterial({envMapIntensity:.5});
-const m=new T.Mesh(new T.PlaneGeometry(w,400),mat);m.rotation.x=-Math.PI/2;m.position.set(0,y,-170);m.receiveShadow=true;m.userData={map,nm,rm,road};sc.add(m);return m}
-const floors=[surface(300,false,30,-.03),surface(14,true,1,0)];
+const m=new T.Mesh(new T.PlaneGeometry(w,400,road?4:12,200),mat);m.frustumCulled=false;m.userData.base=m.geometry.attributes.position.array.slice(0);m.rotation.x=-Math.PI/2;m.position.set(0,y,-170);m.receiveShadow=true;Object.assign(m.userData,{map,nm,rm,road});sc.add(m);return m}
+const floors=[surface(300,false,30,-.07),surface(14,true,1,0)];
 
 // Reflexo planar nas placas de gelo
 const mirror=new T.Reflector(new T.PlaneGeometry(14,200),{textureWidth:512,textureHeight:512,clipBias:.003});
@@ -137,21 +140,43 @@ gl_FragColor=vec4(mix(c,g,grade),1.);}`});
 const pS=new T.Scene(),pC=new T.OrthographicCamera(-1,1,1,-1,0,1);pS.add(new T.Mesh(new T.PlaneGeometry(2,2),post));
 function size(){ren.setSize(innerWidth,innerHeight);const d=ren.getDrawingBufferSize(new T.Vector2());rt.setSize(d.x,d.y);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',size);size();
 
-const fx={};['Ruído procedural','Mapa de normais','Rugosidade','Oclusão de ambiente','Céu HDR','Sombras suaves','Reflexo planar','Dispersão de luz','Partículas','Luz volumétrica','Desfoque','Correção de cor','Neblina','Som'].forEach(k=>fx[k]=1);
+// relevo, curvas e rampas
+const curve=d=>22*Math.sin(d/80)+7*Math.sin(d/37);
+const bend=d=>-22/6400*Math.sin(d/80)-7/1369*Math.sin(d/37);
+const hill=d=>{if(!fx['Relevo'])return 0;const m=((d%260)+260)%260;return 1.8*Math.sin(d/42)+.8*Math.sin(d/19)+(m>200&&m<214?(m-200)/14*2.2:0)};
+let c0=0,c1=0,h0=0;
+const offX=r=>curve(dist+r)-c0-c1*r,offY=r=>hill(dist+r)-h0;
+function track(){c0=curve(dist);c1=(curve(dist+1)-c0);h0=hill(dist);
+for(const f of floors){const a=f.geometry.attributes.position,b=f.userData.base;
+for(let i=0;i<a.count;i++){const q=170+b[i*3+1];a.array[i*3]=b[i*3]+offX(q);a.array[i*3+2]=offY(q)}a.needsUpdate=true;f.geometry.computeVertexNormals()}}
+
+// animais
+const fur=std(0x6b4a32,1,0),fox=std(0xc2571f,1,0),horn=std(0xd9c7a0,1,0);
+const animals=[0,1,2,3].map(i=>{const g=new T.Group(),deer=i%2==0,m=deer?fur:fox,k=deer?1:.55,b=new T.Group();g.add(b);
+box(b,1.7,.8,.7,m,0,1.2,0);box(b,.35,.8,.35,m,.85,1.75,0);box(b,.7,.4,.42,m,1.1,2.15,0);
+for(const x of[-.65,.65])for(const z of[-.25,.25])box(b,.17,.85,.17,m,x,.42,z);
+for(const z of[-.25,.25]){if(deer){box(b,.08,.7,.08,horn,1,2.6,z);box(b,.45,.07,.07,horn,1.15,2.75,z*1.4)}else box(b,.1,.25,.1,m,1,2.45,z*.6)}
+if(!deer)box(b,.9,.25,.25,white,-1.2,1.35,0);b.scale.setScalar(k);sc.add(g);return g});
+function spawn(a,d){const side=Math.random()<.5?-1:1;a.userData={d,x:-side*11,s:side*rnd(2,4),hit:0};a.rotation.y=side>0?0:Math.PI}
+
+const fx={};['Ruído procedural','Mapa de normais','Rugosidade','Oclusão de ambiente','Céu HDR','Sombras suaves','Reflexo planar','Dispersão de luz','Partículas','Luz volumétrica','Desfoque','Correção de cor','Neblina','Som','Relevo','Câmera lateral no drift'].forEach(k=>fx[k]=1);
 function apply(){for(const f of floors){const u=f.userData,m=f.material;m.map=fx['Ruído procedural']?u.map:null;m.color.set(fx['Ruído procedural']?0xffffff:u.road?0xc4ced6:0xe8eef2);
 m.normalMap=fx['Mapa de normais']?u.nm:null;m.roughnessMap=fx['Rugosidade']?u.rm:null;m.roughness=fx['Rugosidade']?1:.8;m.needsUpdate=true}
 for(const c of[me,...rivals])c.ao.visible=!!fx['Oclusão de ambiente'];
 sky.visible=!!fx['Céu HDR'];sc.background=new T.Color(0x9db4c4);sc.environment=fx['Céu HDR']?env:null;
-sun.castShadow=!!fx['Sombras suaves'];mirror.visible=!!fx['Reflexo planar'];flakes.visible=spray.visible=!!fx['Partículas'];beams.visible=!!fx['Luz volumétrica'];
+sun.castShadow=!!fx['Sombras suaves'];mirror.visible=!!(fx['Reflexo planar']&&!fx['Relevo']);flakes.visible=spray.visible=!!fx['Partículas'];beams.visible=!!fx['Luz volumétrica'];
 sc.fog=fx['Neblina']?fog:null;post.uniforms.rays.value=fx['Dispersão de luz']&&fx['Céu HDR']?1:0;post.uniforms.grade.value=fx['Correção de cor']}
 for(const k in fx){const b=document.createElement('button');b.textContent=k;b.className='on';b.onclick=()=>{fx[k]^=1;b.classList.toggle('on');apply();b.blur()};$('fx').append(b)}apply();
 $('tg').onclick=()=>{$('fx').style.display=$('fx').style.display=='flex'?'none':'flex';$('tg').blur()};
 
 const key={};
 addEventListener('keydown',e=>{key[e.code]=1;if(e.code=='Space')e.preventDefault()});addEventListener('keyup',e=>key[e.code]=0);
-for(const id of['L','R','N']){const b=$(id);b.onpointerdown=()=>key[id]=1;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>key[id]=0;b.oncontextmenu=e=>e.preventDefault()}
+let first=false;function swap(){first=!first;$('cm').textContent='Câmera: '+(first?'1ª':'3ª')+' pessoa'}
+$('cm').onclick=()=>{swap();$('cm').blur()};addEventListener('keydown',e=>{if(e.code=='KeyC'&&!e.repeat)swap()});
+let h=0,vy=0,drift=0,turn=0;const camP=V(0,4,9),camL=V(0,1.5,-8);
+for(const id of['L','R','N','D']){const b=$(id);b.onpointerdown=()=>key[id]=1;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>key[id]=0;b.oncontextmenu=e=>e.preventDefault()}
 let ac,osc,vol,run=false,x=0,v=0,dist=0,nitro=1,time=0,shake=0,si=0,steer=0;
-function reset(){x=-2;v=dist=time=shake=0;nitro=1;rivals.forEach((r,i)=>r.userData={d:12+i*14,x:[2.5,-3.5,0,4,-1.5][i],s:31+i*2.2})}reset();
+function reset(){x=-2;v=dist=time=shake=drift=turn=vy=0;h=hill(0);nitro=1;animals.forEach((a,i)=>spawn(a,110+i*120));rivals.forEach((r,i)=>r.userData={d:12+i*14,x:[2.5,-3.5,0,4,-1.5][i],s:31+i*2.2})}reset();
 $('go').onclick=()=>{reset();run=true;$('menu').style.display='none';
 if(!ac){try{ac=new AudioContext();osc=ac.createOscillator();osc.type='sawtooth';const f=ac.createBiquadFilter();f.frequency.value=500;vol=ac.createGain();vol.gain.value=0;osc.connect(f).connect(vol).connect(ac.destination);osc.start()}catch(e){ac=null}}else ac.resume()};
 
@@ -160,22 +185,37 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000
 const dir=((key.ArrowRight||key.KeyD||key.R)?1:0)-((key.ArrowLeft||key.KeyA||key.L)?1:0);
 const boost=run&&(key.Space||key.N)&&nitro>0;
 if(run){time+=dt;const max=Math.abs(x)>6.5?18:boost?62:44;v+=(max-v)*dt*(v>max?2.5:.7);
-nitro=Math.max(0,Math.min(1,nitro+(boost?-.35:.06)*dt));x=Math.max(-9,Math.min(9,x+dir*dt*11*Math.min(1,v/20)));dist+=v*dt}else v*=1-dt;
+nitro=Math.max(0,Math.min(1,nitro+(boost?-.35:.06)*dt));x+=(dir*11*(drift>.5?1.2:1)*Math.min(1,v/20)-bend(dist)*v*v*.45)*dt*(h-hill(dist)>.3?.3:1);x=Math.max(-9,Math.min(9,x));dist+=v*dt}else v*=1-dt;
+const gy=hill(dist),prev=hill(dist-v*dt);vy-=20*dt;h+=vy*dt;if(h<=gy){if(vy<-9)shake=.8;h=gy;vy=Math.max(-4,Math.min(9,(gy-prev)/dt))}
+const air=h-gy;turn=dir?turn+dt:0;
+const sliding=run&&dir&&v>20&&air<.3&&(key.KeyS||key.D||turn>.45);drift+=((sliding?1:0)-drift)*Math.min(1,dt*5);
+if(sliding){nitro=Math.min(1,nitro+.12*dt);v-=v*.04*dt}
+track();
 const move=v*dt;shake=Math.max(0,shake-dt*2);steer+=(dir-steer)*Math.min(1,dt*10);
 let pos=1;for(const r of rivals){const u=r.userData;if(run)u.d+=u.s*dt;const rel=u.d-dist;if(rel>0)pos++;
-r.position.set(u.x+Math.sin(u.d*.02)*1.2,0,-rel);r.visible=rel>-12&&rel<200;
+const lx=u.x+Math.sin(u.d*.02)*1.2;r.position.set(lx+offX(rel),offY(rel),-rel);r.rotation.y=-(offX(rel+2)-offX(rel-2))/4;r.visible=rel>-12&&rel<200;
 r.front.forEach(p=>p.rotation.y=-Math.cos(u.d*.02)*.25);if(run)r.wheels.forEach(w=>w.rotation.x-=u.s*dt/.45);
-if(run&&Math.abs(rel)<3.7&&Math.abs(r.position.x-x)<2.2){v*=.6;shake=1;x+=x<r.position.x?-1.3:1.3}}
-me.position.set(x,Math.random()*.03*v/40,0);me.rotation.set(0,-steer*.12,steer*.035);
-me.front.forEach(p=>p.rotation.y=-steer*.5);me.wheels.forEach(w=>w.rotation.x-=move/.45);
+if(run&&air<1.3&&Math.abs(rel)<3.7&&Math.abs(r.position.x-x)<2.2){v*=.6;shake=1;x+=x<r.position.x?-1.3:1.3}}
+me.position.set(x,air+Math.random()*.03*v/40,0);me.rotation.set(air>.3?vy*.025:Math.atan((hill(dist+2)-hill(dist-2))/4),-steer*(.12+drift*.5),steer*.04);me.ao.position.y=.02-air;
+me.front.forEach(p=>p.rotation.y=-steer*.5*(1-2*drift));me.wheels.forEach(w=>w.rotation.x-=move/.45);
 for(const f of floors)for(const k of['map','nm','rm'])f.userData[k].offset.y=(dist/10)%1;
 mirror.material.uniforms.off.value=dist%2000;
-for(const t of trees){t.position.z+=move;if(t.position.z>15)t.position.z-=210}
+for(const t of trees){const u=t.userData;if(u.x===undefined){u.x=t.position.x;u.z=t.position.z}u.z+=move;if(u.z>15)u.z-=210;t.position.set(u.x+offX(-u.z),offY(-u.z),u.z)}
+let warn='';for(const a of animals){const u=a.userData,rel=u.d-dist;if(rel<-10){spawn(a,dist+rnd(220,480));continue}
+if(run&&rel<90&&!u.hit){u.x+=u.s*dt;if(Math.abs(u.x)>13)u.s*=-1,a.rotation.y+=Math.PI}
+a.position.set(u.x+offX(rel),offY(rel)+Math.abs(Math.sin(now/110))*.15,-rel);a.visible=rel<200;
+if(run&&rel>5&&rel<70&&Math.abs(u.x)<8)warn='Animal na pista!';
+if(run&&!u.hit&&Math.abs(rel)<2.5&&Math.abs(u.x-x)<2&&air<1.6){u.hit=1;u.x+=u.x<x?-4:4;v*=.35;shake=1.4}}
+$('al').textContent=air>.8?'Salto!':warn||(drift>.6?'Derrapando!':'');
 for(let i=0;i<fa.length;i+=3){fa[i]+=Math.sin(now/900+i)*dt;fa[i+1]-=dt*2.5;fa[i+2]+=move+dt*2;if(fa[i+1]<0)fa[i+1]+=14;if(fa[i+2]>10)fa[i+2]-=70}fg.attributes.position.needsUpdate=true;
-for(let k=0;k<(v>8?8:0);k++){si=(si+1)%600;life[si]=.55;sa.set([x+(k%2?1:-1)+rnd(-.3,.3),.2,1.8],si*3)}
+for(let k=0;k<(v>8?8+Math.round(drift*14):0);k++){si=(si+1)%600;life[si]=.55;sa.set([x+(k%2?1:-1)+rnd(-.3,.3)+steer*drift,air>.3?-99:.2,1.8],si*3)}
 for(let i=0;i<600;i++){life[i]-=dt;const j=i*3;if(life[i]>0){sa[j]+=rnd(-3,3)*dt;sa[j+1]+=rnd(0,3)*dt;sa[j+2]+=v*.2*dt}else sa[j+1]=-99}sg.attributes.position.needsUpdate=true;
 const s=shake*.3+(boost?.05:0);
-cam.position.set(x*.8+rnd(-s,s),3.8+rnd(-s,s),8.5);cam.lookAt(x*.8,1.5,-8);
+const side=fx['Câmera lateral no drift']&&drift>.55&&!first,y=air;
+const P=first?V(x,y+1.85,-.5):side?V(x-Math.sign(steer)*8,y+2.6,2):V(x*.8,y*.7+3.8,8.5);
+const L=first?V(x+steer*(2+drift*6)+offX(18),y+1.4+offY(18)*.7,-18):side?V(x,y+.9,-1.5):V(x*.8+offX(16)*.3,y*.6+1.5+offY(16)*.4,-8);
+const ease=first?1:Math.min(1,dt*6);camP.lerp(P,ease);camL.lerp(L,ease);
+cam.position.copy(camP).add(V(rnd(-s,s),rnd(-s,s),0));cam.lookAt(camL);
 cam.fov+=(62+v*.2+(boost?10:0)-cam.fov)*dt*4;cam.updateProjectionMatrix();cam.updateMatrixWorld();
 sky.position.copy(cam.position);
 const sp=sunDir.clone().multiplyScalar(300).add(cam.position).project(cam);post.uniforms.sun.value.set(sp.x*.5+.5,sp.y*.5+.5);
