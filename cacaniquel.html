@@ -1,0 +1,29 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Caça-Níqueis</title><link rel="stylesheet" href="casino.css">
+<body><a href="index.html">← CKR Jogos</a><h1>CKR Caça-Níqueis</h1>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="ckr-novo.js"></script>
+<div class="barra"><span id="saldo"></span><span id="jack"></span><span id="tempo"></span></div>
+<div style="display:flex;justify-content:center;align-items:center;gap:14px">
+<div style="display:flex;gap:6px;padding:16px;border:8px solid #d4a640;border-radius:20px;background:#a3122c;box-shadow:0 0 30px #f3c65f88" id="rolos"></div>
+<button id="alavanca" aria-label="Puxar manivela" style="border:0;background:none;width:52px;height:170px;position:relative"><span id="haste" style="position:absolute;left:14px;top:10px;width:22px;height:150px;transition:.3s;transform-origin:bottom;background:radial-gradient(circle at 11px 11px,#f55 13px,transparent 14px),linear-gradient(90deg,transparent 8px,#ccc 8px 14px,transparent 14px)"></span></button></div>
+<h2 id="info" aria-live="polite">Puxe a manivela!</h2>
+<div class="barra"><label>Aposta <select id="ap"><option>10</option><option>25</option><option>50</option></select></label><button id="torneio">Torneio 90s</button><button id="re">Recarregar</button></div><div id="premios"></div>
+<script>
+const SIM=['🍒','🍋','🔔','⭐','💎','7️⃣'],PESO=[7,6,5,4,3,1],PAGA=[8,12,18,35,70,250];
+let saldo=1000,jack=500,girando=false,fim=0,guardado=0,ini=Date.now();try{saldo=+localStorage.ckrSlot||1000}catch(e){}
+const sortear=()=>{let r=crypto.getRandomValues(new Uint32Array(1))[0]%26,i=0;while(r>=PESO[i])r-=PESO[i++];return i};
+const rolos=[0,1,2].map(i=>{const d=document.createElement('div');d.textContent=SIM[i];d.style.cssText='width:72px;height:96px;display:grid;place-items:center;font-size:44px;background:linear-gradient(#999,#fff,#999);border-radius:8px';$('rolos').append(d);return d});
+$('premios').innerHTML=SIM.map((s,i)=>`<div>${s}${s}${s} paga ${PAGA[i]}x${i===5?' + JACKPOT':''}</div>`).join('')+'<div>Duas 🍒 pagam 2x</div>';
+function ver(){$('saldo').textContent='💰 $'+saldo;$('jack').textContent='🏆 Jackpot $'+jack;if(!fim)try{localStorage.ckrSlot=saldo}catch(e){}}
+function puxar(){const a=+$('ap').value;if(girando||saldo<a)return;girando=true;saldo-=a;jack+=Math.ceil(a/10);ver();$('info').textContent='Girando…';
+ $('haste').style.transform='scaleY(.4)';setTimeout(()=>$('haste').style.transform='',350);
+ const res=[sortear(),sortear(),sortear()];
+ rolos.forEach((d,i)=>{const t=setInterval(()=>{d.textContent=SIM[sortear()];bip(200+i*60,.03,0,.05)},80);setTimeout(()=>{clearInterval(t);d.textContent=SIM[res[i]];bip(600,.1);if(i===2)pagar(res,a)},900+i*500)})}
+function pagar(r,a){let g=0;if(r[0]===r[1]&&r[1]===r[2]){g=a*PAGA[r[0]];if(r[0]===5){g+=jack;jack=500}}else if(r.filter(x=>x===0).length===2)g=a*2;
+ saldo+=g;girando=false;$('info').textContent=g?`🎉 Você ganhou $${g}!`:'Tente de novo';if(g)fanfarra();ver()}
+$('alavanca').onclick=puxar;
+$('torneio').onclick=()=>{if(fim||girando)return;guardado=saldo;saldo=1000;fim=Date.now()+90000;ver()};
+$('re').onclick=()=>{if(!fim&&!girando&&saldo<10){saldo=1000;ver()}};
+setInterval(()=>{const s=Math.ceil((fim?fim-Date.now():Date.now()-ini)/1000);$('tempo').textContent=fim?`⏱ Torneio ${Math.max(0,s)}s`:`⏱ ${s/60|0}:${String(s%60).padStart(2,'0')}`;
+ if(fim&&s<=0&&!girando){let rec=0;try{rec=Math.max(saldo,+localStorage.ckrRec||0);localStorage.ckrRec=rec}catch(e){}$('info').textContent=`Fim do torneio: $${saldo} · recorde $${rec}`;saldo=guardado;fim=0;ver()}},250);
+ver();
+</script>

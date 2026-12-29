@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CKR Roleta Las Vegas</title><link rel="stylesheet" href="casino.css">
+<body><a href="index.html">← CKR Jogos</a><h1>CKR Roleta Las Vegas</h1>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="common.js"></script><script src="ckr-novo.js"></script>
+<div class="barra"><span id="saldo"></span><span id="tempo"></span></div>
+<canvas id="c" width="360" height="360" style="max-width:90vw"></canvas><div id="info" aria-live="polite">Faça suas apostas</div>
+<div class="barra" id="fichas"></div><div id="mesa" style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px;max-width:520px;margin:auto"></div>
+<div id="jogadores" class="barra"></div>
+<script>
+const ORD=[0,28,9,26,30,11,7,20,32,17,5,22,34,15,3,24,36,13,1,37,27,10,25,29,12,8,19,31,18,6,21,33,16,4,23,35,14,2];
+const VERM=[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36],nome=n=>n===37?'00':n,corN=n=>n%37===0?'#0a7a3b':VERM.includes(n)?'#b3121f':'#111';
+let saldo=1000,ficha=10,apostas={},rodada=-1,pago=-1,outros={},ultimo=25;try{saldo=+localStorage.ckrFichas||1000}catch(e){}
+const EXTRA={Vermelho:[n=>VERM.includes(n),2],Preto:[n=>n>0&&n<37&&!VERM.includes(n),2],Par:[n=>n>0&&n<37&&n%2===0,2],'Ímpar':[n=>n<37&&n%2===1,2],'1-18':[n=>n>=1&&n<=18,2],'19-36':[n=>n>=19&&n<=36,2],'1ª dúzia':[n=>n>=1&&n<=12,3],'2ª dúzia':[n=>n>=13&&n<=24,3],'3ª dúzia':[n=>n>=25&&n<=36,3]};
+const sala=entrar('ckr-roleta',d=>{outros[d.id]=d;lista()},()=>avisar());
+const total=()=>Object.values(apostas).reduce((a,b)=>a+b,0);
+function avisar(){sala&&sala.enviar({id:sala.eu,nick,saldo,aposta:total(),q:Date.now()})}
+function lista(){$('jogadores').innerHTML='';[{nick:nick+' (você)',saldo,aposta:total()},...Object.values(outros).filter(o=>Date.now()-o.q<40000)].forEach(j=>{const s=document.createElement('span');s.textContent=`${j.nick}: $${+j.saldo} (aposta $${+j.aposta})`;$('jogadores').append(s)})}
+function atualizar(){$('saldo').textContent='💰 $'+saldo;try{localStorage.ckrFichas=saldo}catch(e){}document.querySelectorAll('[data-k]').forEach(b=>{const v=apostas[b.dataset.k];b.textContent=b.dataset.r+(v?` ($${v})`:'');b.classList.toggle('on',!!v)});lista()}
+[...Array(38).keys()].concat(Object.keys(EXTRA)).forEach(k=>{const b=document.createElement('button');b.dataset.k=k;b.dataset.r=typeof k==='number'?nome(k):k;b.style.padding='8px 2px';if(typeof k==='number')b.style.background=corN(k);
+ b.onclick=()=>{if(Date.now()%30000>22000||saldo<ficha)return;saldo-=ficha;apostas[k]=(apostas[k]||0)+ficha;bip(900,.05);atualizar();avisar()};$('mesa').append(b)});
+[10,50,100].forEach(v=>{const b=document.createElement('button');b.textContent='Ficha $'+v;b.onclick=()=>{ficha=v;[...$('fichas').children].forEach(x=>x.classList.toggle('on',x===b))};$('fichas').append(b)});$('fichas').firstChild.classList.add('on');
+const re=document.createElement('button');re.textContent='Recarregar fichas';re.onclick=()=>{if(saldo<10&&!total()){saldo=1000;atualizar()}};$('fichas').append(re);
+// o resultado depende só do número da rodada: igual para todos
+function sorteio(r){let h=r^0x5bd1e995;h=Math.imul(h^h>>>15,0x2c1b3c6d);h=Math.imul(h^h>>>12,0x297a2d39);return((h^h>>>15)>>>0)%38}
+const g=$('c').getContext('2d'),P=Math.PI*2/38;
+function roda(giro,ang,raio){g.clearRect(0,0,360,360);g.save();g.translate(180,180);
+ g.fillStyle='#d4a640';g.beginPath();g.arc(0,0,178,0,7);g.fill();g.fillStyle='#4a2410';g.beginPath();g.arc(0,0,168,0,7);g.fill();g.rotate(giro);
+ ORD.forEach((n,i)=>{g.save();g.rotate(i*P);g.fillStyle=corN(n);g.beginPath();g.moveTo(0,0);g.arc(0,0,150,-Math.PI/2-P/2,-Math.PI/2+P/2);g.fill();g.fillStyle='#fff';g.font='bold 12px Georgia';g.textAlign='center';g.fillText(nome(n),0,-135);g.restore()});
+ g.fillStyle='#d4a640';g.beginPath();g.arc(0,0,55,0,7);g.fill();g.restore();
+ g.fillStyle='#fff';g.beginPath();g.arc(180+Math.sin(ang)*raio,180-Math.cos(ang)*raio,7,0,7);g.fill()}
+function pagar(n){let ganho=0;for(const[k,v]of Object.entries(apostas))ganho+=EXTRA[k]?EXTRA[k][0](n)?v*EXTRA[k][1]:0:+k===n?v*36:0;saldo+=ganho;apostas={};return ganho}
+function quadro(){const a=Date.now(),r=Math.floor(a/30000),t=a%30000/1000;
+ if(r!==rodada){if(total()){pagar(sorteio(rodada))}rodada=r;atualizar();avisar()}
+ const n=sorteio(r),x=Math.min(1,Math.max(0,(t-22)/6)),e=1-(1-x)**3,giro=a/2500%(Math.PI*2);
+ if(t<=22){roda(giro,giro+ORD.indexOf(ultimo)*P,115);$('tempo').textContent=`⏱ Apostas: ${Math.ceil(22-t)}s`;$('info').textContent='Faça suas apostas'}
+ else{roda(giro,giro+ORD.indexOf(n)*P-(1-e)*40,160-45*e);$('tempo').textContent='Apostas encerradas';$('info').textContent=x<1?'Girando…':$('info').textContent;
+  if(x===1&&pago!==r){pago=r;ultimo=n;const ganho=pagar(n);$('info').textContent=`Saiu ${nome(n)}! ${ganho?'Você recebeu $'+ganho:''}`;if(ganho)fanfarra();atualizar();avisar()}}
+ requestAnimationFrame(quadro)}
+quadro();
+</script>
