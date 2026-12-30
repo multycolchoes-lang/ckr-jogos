@@ -23,10 +23,10 @@ function balao() {
   var c = document.createElement("canvas"); c.width = 256; c.height = 64;
   var s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthWrite: false })); s.scale.set(2.4, .6, 1); s.position.y = 2.65; s.userData.c = c; return s;
 }
-function falar(n) {
+function falar(n, texto) {
   if (!n.balao) { n.balao = balao(); n.p.g.add(n.balao); }
   var x = n.balao.userData.c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 256, 64); x.fillStyle = "#111"; x.font = "bold 26px Arial"; x.textAlign = "center";
-  x.fillText(FALAS[Math.floor(Math.random() * FALAS.length)], 128, 42); n.balao.material.map.needsUpdate = true;
+  x.fillText(texto || FALAS[Math.floor(Math.random() * FALAS.length)], 128, 42); n.balao.material.map.needsUpdate = true;
 }
 function conversar() {
   var livres = npcs.filter(function (n) { return n.state === "walk"; }), feitos = 0;
@@ -40,6 +40,16 @@ function conversar() {
 conversar(); setInterval(conversar, 9000);
 var oNPC = updateNPC;
 updateNPC = function (n, dt) {
+  if (n.state === "jogado") { // puxado do carro: é arremessado, cai, levanta e sai
+    n.t2 += dt; var t = n.t2, g = n.p.g, deitado = t < 1.7 ? Math.min(1, t / .35) : Math.max(0, 1 - (t - 1.7) / .5);
+    if (t < .5) { n.x += n.vx * dt; n.z += n.vz * dt; pushOut(n, .4); }
+    n.y = groundH(n.x, n.z); g.rotation.order = "YXZ"; g.rotation.x = -deitado * 1.5;
+    g.position.set(n.x, n.y + deitado * .2 + (t < .5 ? Math.sin(t / .5 * Math.PI) * .6 : 0), n.z);
+    n.p.arms[0].rotation.x = n.p.arms[1].rotation.x = -deitado * 2.2;
+    if (n.balao) n.balao.visible = true;
+    if (t > 2.3) { g.rotation.x = 0; if (n.balao) n.balao.visible = false; goRing(n); n.speed = 3; }
+    return;
+  }
   if (n.state !== "talk") { if (n.balao) n.balao.visible = false; return oNPC(n, dt); }
   n.fim -= dt; n.vez -= dt;
   if (n.vez <= 0) { n.vez = 3 + Math.random() * 2; falar(n); n.gesto = 1.6; }
@@ -140,7 +150,14 @@ toggleCar = function () {
     if (alvo && alvo.state !== "parked") {
       if (Math.abs(alvo.speed) > .8) return toast("Só dá para pegar o carro parado", 1.5);
       var n = alvo.driver; alvo.driver = null; alvo.state = "parked"; alvo.speed = 0; alvo.m.driver.g.visible = false;
-      if (n) { n.x = alvo.x + Math.cos(alvo.yaw) * -2.4; n.z = alvo.z - Math.sin(alvo.yaw) * -2.4; n.y = 0; goRing(n); toast("Você tomou o carro!", 1.5); }
+      if (n) {
+        var lx = Math.cos(alvo.yaw), lz = -Math.sin(alvo.yaw);
+        n.x = alvo.x + lx * 1.4; n.z = alvo.z + lz * 1.4; n.vx = lx * 4; n.vz = lz * 4; n.t2 = 0; n.state = "jogado"; n.car = null;
+        n.p.g.visible = true; n.yaw = n.p.g.rotation.y = Math.atan2(-lx, -lz); falar(n, "Ei! Meu carro!");
+        var porta = new T.Group(); porta.position.set(.96, .9, .5); caixa(porta, .08, .9, 1.2, 0x333333, 0, 0, -.6); alvo.m.g.add(porta);
+        porta.rotation.y = -1.1; setTimeout(function () { alvo.m.g.remove(porta); }, 900);
+        sfxThud(); toast("Você tomou o carro!", 1.5);
+      }
     }
   }
   oToggle();
