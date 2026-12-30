@@ -60,8 +60,30 @@ updateNPC = function (n, dt) {
   if (n.fim <= 0) { if (n.balao) n.balao.visible = false; goRing(n); }
 };
 
+/* ---------- pedestres não atravessam carros ---------- */
+var oNPC2 = updateNPC;
+updateNPC = function (n, dt) {
+  if (n.state === "inCar") return;
+  var s0 = n.s;
+  oNPC2(n, dt);
+  if (n.state === "inCar") return;
+  for (var i = 0; i < vehicles.length; i++) {
+    var v = vehicles[i];
+    if (dist2(n.x - v.x, n.z - v.z) > v.m.L / 2 + 1) continue;
+    var ax = n.x, az = n.z;
+    pushFromCar(n, .42, v);
+    if (ax === n.x && az === n.z) continue;
+    if (n.state === "walk") { n.s = s0; n.dir = -n.dir; }        // meia-volta
+    else if (n.state !== "jogado") {                              // contorna pelo lado
+      var fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), lado = (n.x - v.x) * fx + (n.z - v.z) * fz >= 0 ? 1 : -1;
+      n.x += fx * lado * 1.6 * dt; n.z += fz * lado * 1.6 * dt;
+    }
+  }
+  n.p.g.position.x = n.x; n.p.g.position.z = n.z;
+};
+
 /* ---------- portas, escadas e terraço ---------- */
-var H = 4, BXI = -1200, BZI = 1200, dentro = null, interior = null;
+var andares = [], H = 4, BXI = -1200, BZI = 1200, dentro = null, interior = null;
 function chapa(cor) { return new T.MeshBasicMaterial({ color: cor }); }
 function caixa(pai, w, h, d, cor, x, y, z) { var m = new T.Mesh(BX(w, h, d), chapa(cor)); m.position.set(x, y, z); pai.add(m); return m; }
 var predios = scene.children.filter(function (m) { return m.isMesh && Array.isArray(m.material) && m.geometry.parameters.height >= 12; }).map(function (m) {
@@ -71,16 +93,18 @@ var predios = scene.children.filter(function (m) { return m.isMesh && Array.isAr
 });
 function montar(b) {
   if (interior) scene.remove(interior);
+  andares = [];
   var g = interior = new T.Group(); g.position.set(BXI, 0, BZI); scene.add(g);
   var alt = b.n * H + H;
   caixa(g, .2, alt, 14.4, 0xd9d0bd, -6.2, alt / 2, 0); caixa(g, .2, alt, 14.4, 0xcfc6b2, 6.2, alt / 2, 0);
   caixa(g, 12.6, alt, .2, 0xbfb6a3, 0, alt / 2, -7.2); caixa(g, 12.6, alt, .2, 0xbfb6a3, 0, alt / 2, 7.2);
   for (var k = 0; k <= b.n; k++) {
     var y = k * H, cor = k % 2 ? 0x8a7a68 : 0x9a8a76;
-    caixa(g, 7, .15, 8, cor, 0, y - .06, 0); caixa(g, 12, .15, 3, cor, 0, y - .06, -5.5); caixa(g, 12, .15, 3, cor, 0, y - .06, 5.5);
+    var a = new T.Group(); g.add(a); andares.push(a);
+    caixa(a, 7, .15, 8, cor, 0, y - .06, 0); caixa(a, 12, .15, 3, cor, 0, y - .06, -5.5); caixa(a, 12, .15, 3, cor, 0, y - .06, 5.5);
     if (k < b.n) {
       var lado = k % 2 ? 1 : -1;
-      for (var i = 0; i < 16; i++) caixa(g, 2.4, .25, .5, i % 2 ? 0x6e6a66 : 0x827e78, lado * 4.75, y + (i + 1) * H / 16 - .125, -lado * (3.75 - i * .5));
+      for (var i = 0; i < 16; i++) caixa(a, 2.4, (i + 1) * H / 16, .5, i % 2 ? 0x6e6a66 : 0x98938c, lado * 4.75, y + (i + 1) * H / 32, -lado * (3.75 - i * .5));
     }
   }
   caixa(g, 2.2, 3, .1, 0x6b4324, 0, 1.5, 7.05); caixa(g, 2.2, 3, .1, 0x2f9a55, 0, b.n * H + 1.5, -7.05);
@@ -97,6 +121,21 @@ function piso(x, z, y, n) {
   }
   return melhor;
 }
+function livre(b, x, z) {
+  return b.solidos.every(function (o) { return Math.abs(x - o[0]) > o[2] + .45 || Math.abs(z - o[1]) > o[3] + .45; });
+}
+function prepararTerraco(b) {
+  if (b.solidos) return;
+  b.solidos = [[b.x, b.z, 1, .8]];
+  caixa(scene, 2, 2.6, 1.6, 0x2f9a55, b.x, b.topo + 1.3, b.z);
+  caixa(scene, .9, 2, .05, 0x6b4324, b.x, b.topo + 1, b.z + .83);
+  scene.children.forEach(function (m) { // leva a caixa d'água para o canto
+    var p = m.isMesh && m.geometry.parameters;
+    if (!p || p.height !== 2 || Math.abs(m.position.y - b.topo - 1) > .01 || Math.abs(m.position.x - b.x) > b.w / 2 || Math.abs(m.position.z - b.z) > b.d / 2) return;
+    m.position.x = b.x - b.w * .3; m.position.z = b.z - b.d * .3;
+    b.solidos.push([m.position.x, m.position.z, p.width / 2, p.depth / 2]);
+  });
+}
 function por(x, z, y) { player.x = x; player.z = z; player.y = y; player.vy = 0; player.onGround = true; }
 var oFoot = updateOnFoot;
 updateOnFoot = function (dt) {
@@ -109,7 +148,9 @@ updateOnFoot = function (dt) {
     var nx = player.x + dx * vel * dt, nz = player.z + dz * vel * dt;
     player.yaw = Math.atan2(dx, dz);
     if (dentro.terraco) {
-      player.x = clamp(nx, b.x - b.w / 2 + .5, b.x + b.w / 2 - .5); player.z = clamp(nz, b.z - b.d / 2 + .5, b.z + b.d / 2 - .5);
+      nx = clamp(nx, b.x - b.w / 2 + .5, b.x + b.w / 2 - .5); nz = clamp(nz, b.z - b.d / 2 + .5, b.z + b.d / 2 - .5);
+      if (livre(b, nx, player.z)) player.x = nx;
+      if (livre(b, player.x, nz)) player.z = nz;
     } else {
       var h = piso(nx - BXI, player.z - BZI, player.y, b.n);
       if (h !== null) { player.x = nx; player.y = h; }
@@ -135,7 +176,7 @@ function acao() {
   var b = dentro.b, x = player.x - BXI, z = player.z - BZI;
   if (dentro.terraco) return dist2(player.x - b.x, player.z - b.z) < 2.5 && { t: "descer pelas escadas", f: function () { dentro.terraco = false; por(BXI, BZI - 5.5, b.n * H); } };
   if (player.y < 1 && Math.abs(x) < 2 && z > 4.5) return { t: "sair do prédio", f: function () { dentro = null; por(b.x, b.z + b.d / 2 + 1.3, CURB); camYaw = 0; } };
-  if (player.y > b.n * H - .5 && Math.abs(x) < 2 && z < -4.5) return { t: "abrir a porta do terraço", f: function () { dentro.terraco = true; por(b.x, b.z + 1.8, b.topo); if (!b.casinha) { b.casinha = caixa(scene, 2, 2.6, 1.6, 0x2f9a55, b.x, b.topo + 1.3, b.z); } sfxThud(); } };
+  if (player.y > b.n * H - .5 && Math.abs(x) < 2 && z < -4.5) return { t: "abrir a porta do terraço", f: function () { dentro.terraco = true; por(b.x, b.z + 1.8, b.topo); prepararTerraco(b); sfxThud(); } };
   return null;
 }
 /* ---------- tomar carro parado ---------- */
@@ -169,10 +210,13 @@ updateCamera = function (dt) {
   if (!dentro) return oCam(dt);
   var dist = dentro.terraco ? 7 : 4, cx = player.x + Math.sin(camYaw) * dist, cz = player.z + Math.cos(camYaw) * dist;
   if (!dentro.terraco) { cx = clamp(cx, BXI - 5.8, BXI + 5.8); cz = clamp(cz, BZI - 6.8, BZI + 6.8); }
-  camera.position.set(cx, player.y + (dentro.terraco ? 2 + camPit * 6 : 3.3), cz); camera.lookAt(player.x, player.y + 1.4, player.z);
+  var f = Math.floor((player.y + .05) / H);
+  andares.forEach(function (a, k) { a.visible = k === f || k === f - 1; });
+  camera.position.set(cx, player.y + (dentro.terraco ? 2 + camPit * 6 : 4.3), cz); camera.lookAt(player.x, player.y + 1.4, player.z);
 };
 var oArea = areaName;
 areaName = function (x, z) { if (!dentro) return oArea(x, z); return dentro.terraco ? "Terraço" : "Andar " + Math.floor((player.y + .5) / H) + " de " + dentro.b.n; };
+elHint.style.bottom = "auto"; elHint.style.top = "100px";
 var oMapa = minimap;
 minimap = function () {
   oMapa(); var a = started && acao();
