@@ -51,6 +51,7 @@ button{font:inherit;font-weight:700;font-size:18px;background:#f2d12e;color:#1a1
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="cidade-efeitos.js"></script>
+<script src="cidade-mais.js"></script>
 <script>
 (function () {
 "use strict";
@@ -1288,6 +1289,7 @@ $("bJ").addEventListener("touchstart", function () { brkBtn = true; });
 ["touchend", "touchcancel"].forEach(function (n) { $("bJ").addEventListener(n, function () { brkBtn = false; }); });
 if (location.search.indexOf("fuga") >= 0)
   document.querySelector("#ov h1").textContent = "Você escapou do prédio!";
+eval(window.CKR_MAIS || "");
 /* ============ LOOP PRINCIPAL ============ */
 var last = performance.now(), tAll = 0;
 function loop(now) {
